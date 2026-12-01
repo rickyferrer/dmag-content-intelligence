@@ -517,7 +517,7 @@ router.get('/:id', (req, res) => {
   // (Monday), rather than the rolling-30-day mf_newsletter_signups value
   // above, so it's kept as its own field instead of merged into `history`.
   const newsletterHistory = db.prepare(`
-    SELECT date(period_start, '-6 days', 'weekday 1') AS week_start, SUM(signups) AS total
+    SELECT date(event_date, '-6 days', 'weekday 1') AS week_start, SUM(signups) AS total
     FROM newsletter_history_all
     WHERE wp_id = ?
     GROUP BY week_start

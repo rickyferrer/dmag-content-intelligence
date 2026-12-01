@@ -12,8 +12,8 @@ import { DATA_START } from './dataStart.js';
 //     live per-article pass over the window, cached because it is the same
 //     for every filter combination and a few seconds long.
 //   - Subscribe clicks: the stored daily rows, summed over the window.
-//   - Newsletter signups: stored daily rows summed, plus any weekly bucket
-//     that overlaps the window, pro-rated by overlapping days.
+//   - Newsletter signups: stored daily and manually added rows summed, plus any
+//     weekly bucket that overlaps the window, pro-rated by overlapping days.
 
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const cache = new Map();    // key → { at, data }
@@ -61,6 +61,11 @@ export function dbWindowMetrics(db, from, to) {
     SELECT wp_id,
       SUM(COALESCE(newsletter_signup, 0) + COALESCE(newsletter_signup_inline, 0) + COALESCE(newsletter_signup_modal, 0)) AS n
     FROM newsletter_signups_daily WHERE date >= ? AND date <= ? GROUP BY wp_id
+  `).all(from, to)) slot(r.wp_id).newsletter_signups += r.n || 0;
+
+  for (const r of db.prepare(`
+    SELECT wp_id, SUM(signups) AS n FROM newsletter_signups_manual
+    WHERE date >= ? AND date <= ? GROUP BY wp_id
   `).all(from, to)) slot(r.wp_id).newsletter_signups += r.n || 0;
 
   // Weekly buckets span week_start..week_start+6; count the share of the

@@ -544,26 +544,50 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_newsletter_daily_date ON newsletter_signups_daily(date);
   `);
 
-  // Everything stored about past newsletter signups, weekly and daily rows
-  // together, as one (wp_id, period_start, signups) shape — what every
+  // Signups added by hand — ones Marfeel never recorded (e.g. they happened
+  // before an article's tracking was set up). Kept apart from the daily table
+  // so they keep their real date yet count straight away: see the view below.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS newsletter_signups_manual (
+      wp_id      INTEGER NOT NULL,
+      date       TEXT NOT NULL,
+      signups    INTEGER NOT NULL,
+      note       TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      PRIMARY KEY (wp_id, date)
+    );
+  `);
+
+  // Everything stored about past newsletter signups, weekly, daily and manual
+  // rows together, as one (wp_id, period_start, signups, event_date) shape — what every
   // "history + live" total reads, so adding a goal or a source of history is a
   // change here instead of nine copies of the same SQL. period_start is a
   // week's Monday for the weekly rows and the day itself for the daily ones;
   // callers filter `period_start < <30 days ago>` so nothing double-counts
-  // against the live rolling window. The two tables never cover the same days:
-  // the importer skips daily rows already inside a stored week. Dropped and
+  // against the live rolling window. The weekly and daily tables never cover
+  // the same days: the importer skips daily rows already inside a stored week.
+  // event_date is when the signups happened — use it for anything that shows
+  // dates. For manual rows period_start is set 31 days earlier than that: the
+  // live window never held them, so the 30-day cutoff must pass them from their
+  // real date on (and not before it, for "as of" comparisons). Dropped and
   // recreated every start so a definition change always takes effect.
   db.exec('DROP VIEW IF EXISTS newsletter_history_all');
   db.exec(`
     CREATE VIEW newsletter_history_all AS
       SELECT wp_id, week_start AS period_start,
-             COALESCE(newsletter_signup, 0) + COALESCE(newsletter_signup_inline, 0) + COALESCE(newsletter_signup_modal, 0) AS signups
+             COALESCE(newsletter_signup, 0) + COALESCE(newsletter_signup_inline, 0) + COALESCE(newsletter_signup_modal, 0) AS signups,
+             week_start AS event_date
         FROM historical_newsletter_signups
         WHERE week_start >= '${DATA_START}'
       UNION ALL
       SELECT wp_id, date AS period_start,
-             COALESCE(newsletter_signup, 0) + COALESCE(newsletter_signup_inline, 0) + COALESCE(newsletter_signup_modal, 0) AS signups
+             COALESCE(newsletter_signup, 0) + COALESCE(newsletter_signup_inline, 0) + COALESCE(newsletter_signup_modal, 0) AS signups,
+             date AS event_date
         FROM newsletter_signups_daily
+        WHERE date >= '${DATA_START}'
+      UNION ALL
+      SELECT wp_id, date(date, '-31 days') AS period_start, signups, date AS event_date
+        FROM newsletter_signups_manual
         WHERE date >= '${DATA_START}'
   `);
 
