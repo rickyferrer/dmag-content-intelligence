@@ -5,6 +5,7 @@ import NeedBadge from '../components/NeedBadge.jsx';
 import Spinner from '../components/Spinner.jsx';
 import SearchableSelect from '../components/SearchableSelect.jsx';
 import { formatDuration } from '../utils/formatDuration.js';
+import { isLowConfidence } from '../constants/needConfidence.js';
 
 function fmt(n) {
   if (n === null || n === undefined) return '—';
@@ -147,8 +148,8 @@ export default function ContentDetail({ wpId, onClose }) {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <NeedBadge need={item?.user_need} size="lg" />
                 {item?.user_need_secondary && <NeedBadge need={item.user_need_secondary} />}
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Confidence: {item?.user_need_confidence != null ? (item.user_need_confidence * 100).toFixed(0) + '%' : '—'}
+                <span style={{ fontSize: 11, color: isLowConfidence(item?.user_need_confidence) ? '#c98a1b' : 'var(--text-muted)', fontWeight: isLowConfidence(item?.user_need_confidence) ? 600 : 400 }}>
+                  {isLowConfidence(item?.user_need_confidence) && '⚠ '}Confidence: {item?.user_need_confidence != null ? (item.user_need_confidence * 100).toFixed(0) + '%' : '—'}
                 </span>
               </div>
             </>
@@ -159,6 +160,22 @@ export default function ContentDetail({ wpId, onClose }) {
 
       {item && (
         <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 20 }}>
+          {/* Low-confidence flag — one click to take another pass at the label */}
+          {isLowConfidence(item.user_need_confidence) && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, background: 'rgba(224,161,60,0.12)', border: '1px solid rgba(224,161,60,0.45)', borderRadius: 6, padding: '10px 12px', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              <span>
+                <strong style={{ color: '#c98a1b' }}>Low confidence.</strong> The classifier wasn't sure about this label. Check it against the article, or re-classify to take another pass.
+              </span>
+              <button
+                onClick={handleReclassify}
+                disabled={reclassifying}
+                style={{ flexShrink: 0, fontSize: 12, padding: '5px 10px', background: 'var(--accent-gold-bg)', border: '1px solid var(--accent-gold-dim)', borderRadius: 4, color: 'var(--accent-gold)', opacity: reclassifying ? 0.6 : 1 }}
+              >
+                {reclassifying ? 'Classifying...' : 'Re-classify'}
+              </button>
+            </div>
+          )}
+
           {/* Rationale */}
           {item.user_need_rationale && (
             <div style={{ background: 'var(--bg-elevated)', borderRadius: 6, padding: '12px 14px', fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6, borderLeft: '3px solid var(--accent-gold-dim)' }}>

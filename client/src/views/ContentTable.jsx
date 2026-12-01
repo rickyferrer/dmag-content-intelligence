@@ -79,7 +79,7 @@ export default function ContentTable({ onSelect }) {
 
   const [issues, setIssues] = useState([]);
   const [filters, setFilters] = useState({
-    type: '', section: '', category: '', nlpCategory: '', tag: '', need: '', writer: '', issue: '', search: '', voice: '', device: '',
+    type: '', section: '', category: '', nlpCategory: '', tag: '', need: '', writer: '', issue: '', search: '', voice: '', device: '', needConfidence: '',
     datePreset: DEFAULT_PRESET, dateFrom: initFrom, dateTo: initTo,
     includeTrending: '1',
     sortBy: 'lifetime_value', order: 'desc', page: 1, limit: 50,
@@ -151,7 +151,7 @@ export default function ContentTable({ onSelect }) {
     setSearchInput('');
     const next = {
       ...filterRef.current,
-      type: '', section: '', category: '', nlpCategory: '', tag: '', need: '', writer: '', issue: '', search: '', voice: '',
+      type: '', section: '', category: '', nlpCategory: '', tag: '', need: '', writer: '', issue: '', search: '', voice: '', needConfidence: '',
       datePreset: DEFAULT_PRESET, dateFrom: initFrom, dateTo: initTo,
       includeTrending: '1',
       page: 1,
@@ -197,6 +197,7 @@ export default function ContentTable({ onSelect }) {
   const nlpCategoryOptions = taxonomies.nlpCategories.map(c => ({ value: c.path, label: `${c.label} (${c.count})` }));
   const voiceOptions = taxonomies.voices.map(v => ({ value: v.voice, label: `${v.label} (${v.count})` }));
   const tagOptions = taxonomies.tags.map(t => ({ value: t.slug, label: `${t.name} (${t.count})` }));
+  const CONFIDENCE_OPTIONS = [{ value: 'low', label: 'Low confidence' }];
   const needOptions = USER_NEEDS.map(n => ({ value: n, label: n.replace(/_/g, ' ') }));
   const writerOptions = writers.map(w => ({ value: w.writer, label: `${w.writer} (${w.count})` }));
   const issueOptions = issues.map(i => ({
@@ -222,6 +223,7 @@ export default function ContentTable({ onSelect }) {
     activeFilters.push({ key: 'tag', label: `Tag: ${tag?.name || filters.tag}` });
   }
   if (filters.need) activeFilters.push({ key: 'need', label: `Need: ${filters.need.replace(/_/g, ' ')}` });
+  if (filters.needConfidence) activeFilters.push({ key: 'needConfidence', label: 'Low-confidence labels' });
   if (filters.voice) {
     const v = taxonomies.voices.find(x => x.voice === filters.voice);
     activeFilters.push({ key: 'voice', label: `Voice: ${v?.label || filters.voice}` });
@@ -263,6 +265,9 @@ export default function ContentTable({ onSelect }) {
         )}
         <SearchableSelect value={filters.tag} onChange={v => setFilter('tag', v)} options={tagOptions} placeholder="All Tags" minWidth={160} />
         <SearchableSelect value={filters.need} onChange={v => setFilter('need', v)} options={needOptions} placeholder="All User Needs" />
+        <span title="User-need labels the classifier wasn't sure about — open one to review it or re-classify">
+          <SearchableSelect value={filters.needConfidence} onChange={v => setFilter('needConfidence', v)} options={CONFIDENCE_OPTIONS} placeholder="Any Confidence" minWidth={160} />
+        </span>
         {taxonomies.voices.length > 0 && (
           <span title="Voice — the tone/register of a piece (e.g. Witty, Snarky, Insider); an article can carry several">
             <SearchableSelect value={filters.voice} onChange={v => setFilter('voice', v)} options={voiceOptions} placeholder="All Voices" />
@@ -440,7 +445,7 @@ export default function ContentTable({ onSelect }) {
                   {row.published_at ? row.published_at.slice(0, 10) : '—'}
                 </td>
                 <td style={{ padding: '9px 12px' }}>
-                  <NeedBadge need={row.user_need} />
+                  <NeedBadge need={row.user_need} confidence={row.user_need_confidence} />
                 </td>
                 <td style={{ padding: '9px 12px', minWidth: 120 }}>
                   <TrueValueBar value={row.lifetime_value} max={100} />

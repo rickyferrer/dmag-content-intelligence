@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PALETTE, readableInk } from '../constants/palette.js';
+import { isLowConfidence } from '../constants/needConfidence.js';
 
 // Each need keeps the hue family it always had (update = red-ish, educate =
 // blue, perspective = purple, divert = gold, inspire = teal, help = green,
@@ -72,14 +73,14 @@ function NeedInfoIcon({ need, color: fill }) {
   );
 }
 
-export default function NeedBadge({ need, size = 'sm' }) {
+export default function NeedBadge({ need, size = 'sm', confidence }) {
   if (!need) return <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>—</span>;
 
   const meta = NEED_META[need] || { label: need, color: '#888' };
   const fontSize = size === 'lg' ? 13 : 11;
   const padding = size === 'lg' ? '4px 10px' : '2px 7px';
 
-  return (
+  const badge = (
     <span style={{
       display: 'inline-block',
       fontSize,
@@ -94,6 +95,19 @@ export default function NeedBadge({ need, size = 'sm' }) {
       letterSpacing: '0.02em',
     }}>
       {meta.label}
+    </span>
+  );
+
+  // Pass `confidence` to flag a label the classifier wasn't sure about.
+  if (!isLowConfidence(confidence)) return badge;
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      {badge}
+      <span
+        title={`Low confidence (${(confidence * 100).toFixed(0)}%) — open the article to review the label or re-classify it`}
+        aria-label="Low confidence"
+        style={{ color: '#c98a1b', fontSize: 12, lineHeight: 1, cursor: 'help' }}
+      >⚠</span>
     </span>
   );
 }

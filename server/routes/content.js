@@ -38,8 +38,10 @@ const ARCHIVE_MIN_USERS = 500;
 // below and the /summary comparison endpoint. `dateOverride` (an
 // {from, to} pair) lets /summary reuse every other active filter while
 // substituting a shifted date range for its previous-period query.
+const LOW_CONFIDENCE = 0.7;
+
 function buildContentWhere(query, dateOverride, { includeTrending = false } = {}) {
-  const { type, section, category, tag, need, writer, issue, search, nlpCategory, voice } = query;
+  const { type, section, category, tag, need, writer, issue, search, nlpCategory, voice, needConfidence } = query;
   const dateFrom = dateOverride ? dateOverride.from : query.dateFrom;
   const dateTo = dateOverride ? dateOverride.to : query.dateTo;
 
@@ -48,6 +50,8 @@ function buildContentWhere(query, dateOverride, { includeTrending = false } = {}
   if (type) { where.push('c.content_type = ?'); params.push(type); }
   if (section) { where.push('c.section = ?'); params.push(section); }
   if (need) { where.push('c.user_need = ?'); params.push(need); }
+  // Labels the classifier wasn't sure about; client/src/constants/needConfidence.js flags the same ones.
+  if (needConfidence === 'low') { where.push('c.user_need IS NOT NULL AND c.user_need_confidence < ?'); params.push(LOW_CONFIDENCE); }
   if (writer) { where.push('c.writer = ?'); params.push(writer); }
   const dateWhere = [];
   const dateParams = [];
