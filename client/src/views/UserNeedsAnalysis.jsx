@@ -5,6 +5,7 @@ import { readableInk } from '../constants/palette.js';
 import RangeNote from '../components/RangeNote.jsx';
 import DatePresets, { resolveDates, DEFAULT_PRESET } from '../components/DatePresets.jsx';
 import Spinner from '../components/Spinner.jsx';
+import { formatDuration } from '../utils/formatDuration.js';
 
 const { from: initFrom, to: initTo } = resolveDates(DEFAULT_PRESET);
 
@@ -158,7 +159,7 @@ export default function UserNeedsAnalysis() {
                   <div>
                     <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Avg Engagement</div>
                     <div style={{ fontSize: 14, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
-                      {d?.avg_engagement_time != null ? d.avg_engagement_time.toFixed(0) + 's' : '—'}
+                      {formatDuration(d?.avg_engagement_time)}
                     </div>
                   </div>
                 </div>

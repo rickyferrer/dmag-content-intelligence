@@ -8,6 +8,7 @@ import { ChangeBadge } from '../components/KPICard.jsx';
 import { useComparisons } from '../context/ComparisonContext.jsx';
 import { SUBSCRIBE_CLICKS_NOTE, NEWSLETTER_NOTE } from '../constants/dataReliability.js';
 import Spinner from '../components/Spinner.jsx';
+import { formatDuration } from '../utils/formatDuration.js';
 
 const PUB_DISPLAY = { 'd-magazine': 'D Magazine', 'd-home': 'D Home', 'd-ceo': 'D CEO', 'd-weddings': 'D Weddings' };
 
@@ -462,7 +463,7 @@ export default function ContentTable({ onSelect }) {
                   {fmt(row.newsletter_signups_total)}
                 </td>
                 <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                  {row.ga4_avg_engagement_time != null ? row.ga4_avg_engagement_time.toFixed(0) + 's' : '—'}
+                  {formatDuration(row.ga4_avg_engagement_time)}
                 </td>
                 {showVideoColumn && (
                   <>

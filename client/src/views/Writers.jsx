@@ -6,6 +6,7 @@ import { ChangeBadge } from '../components/KPICard.jsx';
 import { useComparisons } from '../context/ComparisonContext.jsx';
 import { SUBSCRIBE_CLICKS_NOTE, NEWSLETTER_NOTE } from '../constants/dataReliability.js';
 import Spinner from '../components/Spinner.jsx';
+import { formatDuration } from '../utils/formatDuration.js';
 
 function fmt(n) {
   if (n === null || n === undefined) return '—';
@@ -222,7 +223,7 @@ export default function Writers({ onSelect }) {
                   </td>
                   <td style={{ padding: '10px 12px', fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
-                      {row.avg_engagement_time != null ? row.avg_engagement_time.toFixed(0) + 's' : '—'}
+                      {formatDuration(row.avg_engagement_time)}
                       <ChangeBadge change={row.changes?.avg_engagement_time} />
                     </div>
                   </td>

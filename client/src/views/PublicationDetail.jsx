@@ -4,6 +4,7 @@ import { api } from '../api/index.js';
 import NeedBadge, { NEED_META } from '../components/NeedBadge.jsx';
 import { PALETTE, readableInk } from '../constants/palette.js';
 import Spinner from '../components/Spinner.jsx';
+import { formatDuration } from '../utils/formatDuration.js';
 
 const PUB_DISPLAY = { 'd-magazine': 'D Magazine', 'd-home': 'D Home', 'd-ceo': 'D CEO', 'd-weddings': 'D Weddings' };
 const PUB_COLORS = { 'd-magazine': PALETTE.amber, 'd-home': PALETTE.sky, 'd-ceo': PALETTE.violet, 'd-weddings': PALETTE.orchid };
@@ -129,7 +130,7 @@ export default function PublicationDetail({ issue, onClose }) {
             <StatRow label="Pageviews" value={fmt(issue.total_pageviews)} />
             <StatRow label="Sub Clicks" value={fmt(issue.total_subscribe_clicks)} />
             <StatRow label="Newsletter Signups" value={fmt(issue.total_newsletter_signups)} />
-            <StatRow label="Avg Engagement" value={issue.avg_engagement_time ? issue.avg_engagement_time.toFixed(0) + 's' : '—'} />
+            <StatRow label="Avg Engagement" value={issue.avg_engagement_time ? formatDuration(issue.avg_engagement_time) : '—'} />
           </div>
         </div>
 

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../api/index.js';
 import Spinner from '../components/Spinner.jsx';
 import { PALETTE, readableInk } from '../constants/palette.js';
+import { formatDuration } from '../utils/formatDuration.js';
 
 const PUB_LABELS = {
   'D Magazine': 'd-magazine',
@@ -227,7 +228,7 @@ export default function Publications({ onSelect }) {
                     </td>
                     {/* Avg Engagement */}
                     <td style={{ padding: '10px 12px', fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      {row.avg_engagement_time ? row.avg_engagement_time.toFixed(0) + 's' : '—'}
+                      {row.avg_engagement_time ? formatDuration(row.avg_engagement_time) : '—'}
                     </td>
                     {/* Top Article */}
                     <td style={{ padding: '10px 12px', maxWidth: 260 }}>

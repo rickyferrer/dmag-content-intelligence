@@ -4,6 +4,7 @@ import { api } from '../api/index.js';
 import NeedBadge from '../components/NeedBadge.jsx';
 import Spinner from '../components/Spinner.jsx';
 import SearchableSelect from '../components/SearchableSelect.jsx';
+import { formatDuration } from '../utils/formatDuration.js';
 
 function fmt(n) {
   if (n === null || n === undefined) return '—';
@@ -325,7 +326,7 @@ export default function ContentDetail({ wpId, onClose }) {
                     <StatRow label="Lifetime Readers" value={fmt(item.lifetimeMetrics.users)} />
                     <StatRow label="Lifetime Loyal Readers" value={fmt(item.lifetimeMetrics.loyal_users)} />
                     <StatRow label="Lifetime In-Market (DFW)" value={fmt(item.lifetimeMetrics.inmarket_users)} />
-                    <StatRow label="Avg Engagement" value={item.lifetimeMetrics.avg_engagement_time ? Math.round(item.lifetimeMetrics.avg_engagement_time) + 's' : '—'} />
+                    <StatRow label="Avg Engagement" value={item.lifetimeMetrics.avg_engagement_time ? formatDuration(item.lifetimeMetrics.avg_engagement_time) : '—'} />
                   </div>
                 )}
               </div>
@@ -341,7 +342,7 @@ export default function ContentDetail({ wpId, onClose }) {
               <StatRow label="Loyal Users" value={fmt(item.ga4_loyal_users)} />
               <StatRow label="In-Market Pageviews" value={fmt(item.ga4_inmarket_pageviews)} />
               <StatRow label="Loyal In-Market PVs" value={fmt(item.ga4_loyal_inmarket_pv)} />
-              <StatRow label="Avg Engagement Time" value={item.ga4_avg_engagement_time != null ? item.ga4_avg_engagement_time.toFixed(0) + 's' : '—'} />
+              <StatRow label="Avg Engagement Time" value={formatDuration(item.ga4_avg_engagement_time)} />
               <StatRow label="Sessions" value={fmt(item.ga4_sessions)} />
               <StatRow label="Subscribe Clicks" value={fmt(item.ga4_subscribe_clicks)} />
               <StatRow label="Newsletter Signups" value={fmt(item.mf_newsletter_signups)} />
@@ -370,7 +371,7 @@ export default function ContentDetail({ wpId, onClose }) {
                 <div style={{ background: 'var(--bg-elevated)', borderRadius: 6, padding: '4px 0' }}>
                   <StatRow label="Sessions Sampled" value={fmt(c.sessions)} title="Clarity sessions recorded for this page. Clarity samples, so treat rates as a flag for review, not an exact count." />
                   <StatRow label="Scroll Depth" value={c.scroll_depth ? c.scroll_depth.toFixed(0) + '%' : '—'} title="Average depth readers scrolled, per Clarity" />
-                  <StatRow label="Active Time" value={c.active_time ? Math.round(c.active_time) + 's' : '—'} title="Average time actively reading (scrolling/clicking), per session" />
+                  <StatRow label="Active Time" value={c.active_time ? formatDuration(c.active_time) : '—'} title="Average time actively reading (scrolling/clicking), per session" />
                   <StatRow label="Rage Clicks" value={pct(c.rage_click_rate)} accent={c.rage_click_rate >= 0.02} title="Sessions with rapid repeated clicks in one spot — usually something that looks clickable but isn't, or a broken element" />
                   <StatRow label="Dead Clicks" value={pct(c.dead_click_rate)} accent={c.dead_click_rate >= 0.05} title="Sessions where a click produced no response" />
                   <StatRow label="Quick-backs" value={pct(c.quickback_rate)} title="Sessions where the reader landed, then went straight back" />

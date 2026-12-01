@@ -3,6 +3,7 @@ import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer } from 'recha
 import { api } from '../api/index.js';
 import NeedBadge, { NEED_META } from '../components/NeedBadge.jsx';
 import Spinner from '../components/Spinner.jsx';
+import { formatDuration } from '../utils/formatDuration.js';
 
 function fmt(n) {
   if (n === null || n === undefined) return '—';
@@ -95,7 +96,7 @@ export default function WriterDetail({ writer, dateFrom, dateTo, onClose }) {
             <StatRow label="Pageviews" value={fmt(writer.total_pageviews)} />
             <StatRow label="Sub Clicks" value={fmt(writer.total_subscribe_clicks)} />
             <StatRow label="Newsletter Signups" value={fmt(writer.total_newsletter_signups)} />
-            <StatRow label="Avg Engagement" value={writer.avg_engagement_time ? writer.avg_engagement_time.toFixed(0) + 's' : '—'} />
+            <StatRow label="Avg Engagement" value={writer.avg_engagement_time ? formatDuration(writer.avg_engagement_time) : '—'} />
           </div>
         </div>
 

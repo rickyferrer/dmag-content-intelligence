@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../api/index.js';
 import { NEED_META } from '../components/NeedBadge.jsx';
 import Spinner from '../components/Spinner.jsx';
+import { formatDuration } from '../utils/formatDuration.js';
 
 function fmt(n) {
   if (n === null || n === undefined) return '—';
@@ -13,7 +14,7 @@ function fmt(n) {
 function fmtValue(n, unit) {
   if (n === null || n === undefined) return '—';
   if (unit === 'currency') return '$' + fmt(n);
-  if (unit === 'seconds') return Math.round(n) + 's';
+  if (unit === 'seconds') return formatDuration(n);
   return fmt(n);
 }
 
@@ -211,7 +212,7 @@ function GoalPanel({ goal, catalog, sections, writers, types, onClose, onSaved, 
           <input
             type="number" min="0" step="any" value={form.target}
             onChange={e => set('target', e.target.value)}
-            placeholder={catalog.metrics.find(m => m.key === form.metric)?.unit === 'currency' ? 'e.g. 5000' : 'e.g. 500000'}
+            placeholder={{ currency: 'e.g. 5000', seconds: 'in seconds, e.g. 90' }[catalog.metrics.find(m => m.key === form.metric)?.unit] || 'e.g. 500000'}
             style={{ padding: '7px 9px' }}
           />
         </label>
