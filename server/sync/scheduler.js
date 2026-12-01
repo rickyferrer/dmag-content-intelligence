@@ -428,6 +428,10 @@ export async function runAnalyticsSync() {
         insertSnapshot.run(snapshot);
         inserted++;
       }
+      // Score in the same transaction: the dashboard reads each article's
+      // newest row, so unscored rows must never be visible. Slow steps follow,
+      // and a restart during them used to leave every Content Value at 0.
+      scoreContent(db);
     })();
 
     console.log(`[Scheduler] Analytics snapshot complete: ${inserted} rows`);
@@ -660,7 +664,7 @@ export async function runAnalyticsSync() {
       setSyncState('last_gsc_trend_sync_error', err.message);
     }
 
-    // ── Score all content on 1-100 scale ──────────────────────────────────────
+    // ── Re-score (new rows were already scored when they were saved) ──────────
     scoreContent(db);
 
     // ── Retention: keep last 30 snapshots per content item ────────────────────
