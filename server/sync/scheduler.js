@@ -298,6 +298,13 @@ export async function runAnalyticsSync() {
       return;
     }
 
+    // Snapshot rows are built around the GA4 numbers, so without them every
+    // article would be saved as zero and become the "latest" row. Keep the
+    // previous snapshot instead; the steps that don't depend on it still run
+    // (Marfeel's daily newsletter signups can't be re-fetched later).
+    const haveGA4 = ga4Metrics.size > 0;
+    if (!haveGA4) console.warn('[Scheduler] GA4 returned no data — keeping the previous analytics snapshot.');
+
     // Get all content with URLs for matching
     const content = db.prepare('SELECT wp_id, url FROM content').all();
 
@@ -369,7 +376,7 @@ export async function runAnalyticsSync() {
 
     let inserted = 0;
 
-    db.transaction(() => {
+    if (haveGA4) db.transaction(() => {
       for (const row of content) {
         const ga4 = ga4Metrics.get(row.wp_id) || {};
 
@@ -670,7 +677,8 @@ export async function runAnalyticsSync() {
     // ── Retention: keep last 30 snapshots per content item ────────────────────
     pruneSnapshots(db);
 
-    setSyncState('last_analytics_sync', snapshotAt);
+    // Only a run that saved a snapshot counts as a completed sync.
+    setSyncState(haveGA4 ? 'last_analytics_sync' : 'last_analytics_sync_skipped', snapshotAt);
 
   } catch (err) {
     console.error('[Scheduler] Analytics sync error:', err.message);
