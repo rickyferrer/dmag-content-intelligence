@@ -12,7 +12,7 @@ const VALID_NEEDS = [
 const BATCH_SIZE = 5;
 const BATCH_DELAY_MS = 1000;
 
-function buildPrompt(article) {
+export function buildPrompt(article) {
   return `You are an editorial analyst applying Dmitry Shishkin's User Needs Model 2.0 to classify journalism.
 
 Classify the following article into the single most appropriate user need from this taxonomy:
@@ -20,7 +20,7 @@ Classify the following article into the single most appropriate user need from t
 * update_me: Breaking news, scores, what just happened
 * educate_me: Explainers, deep dives, how things work, context
 * give_perspective: Opinion, analysis, commentary, a distinct angle
-* divert_me: Entertainment, fun reads, culture, things to do
+* divert_me: Light entertainment and escapism, humor, pop culture, fun reads
 * inspire_me: Profiles, aspirational content, best-of, success stories
 * help_me: Service journalism, guides, recommendations, how-to
 * connect_me: Community, local identity, belonging, civic content
@@ -28,8 +28,16 @@ Classify the following article into the single most appropriate user need from t
 
 Also identify a secondary need if clearly applicable.
 
+How to choose:
+* Classify by what the reader is trying to get out of the piece, not by its tone, how well it is written, or the section it sits in. A warm, funny or well-told story is not automatically divert_me; the section name is only a weak hint.
+* divert_me is only for content whose main purpose is to amuse or provide escape. Don't use it as the catch-all for features, essays or culture coverage.
+* Restaurant, bar, venue, product or "which is better" reviews and recommendations help the reader decide where to go or what to choose: help_me, even when they are entertaining to read.
+* Personal essays and narrative features: choose the need they actually serve (give_perspective, connect_me, inspire_me, educate_me). Use divert_me for them only when the point is mainly to amuse.
+* History or nostalgia pegged to a current event (an upcoming game, opening or announcement) is educate_me or update_me, not divert_me.
+* If the page is not an article at all (a magazine table of contents, an issue landing page or an index of links), set primary to null and confidence to 0.
+
 Respond ONLY with valid JSON in this exact format:
-{"primary":"<need_id>","secondary":"<need_id_or_null>","confidence":<0.0-1.0>,"rationale":"<one sentence explaining why>"}
+{"primary":"<need_id_or_null>","secondary":"<need_id_or_null>","confidence":<0.0-1.0>,"rationale":"<one sentence explaining why>"}
 
 Article title: ${article.title}
 Article content: ${truncate(article.content_text, 1500)}
