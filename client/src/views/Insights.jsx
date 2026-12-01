@@ -98,7 +98,8 @@ const DRAWER_WIDTH = 480;
 // The drawer stays mounted after its first open (just hidden) so an answer that
 // is still loading isn't lost when it's closed, and the conversation is intact
 // when it's reopened.
-export default function Insights() {
+// rightOffset lifts the button clear of a detail panel when one is open.
+export default function Insights({ rightOffset = 24 }) {
   const [open, setOpen] = useState(false);
   const [everOpened, setEverOpened] = useState(false);
 
@@ -118,7 +119,7 @@ export default function Insights() {
         aria-label="Ask a question about your content"
         title="Ask"
         style={{
-          position: 'fixed', left: 24, bottom: 24, zIndex: 90,
+          position: 'fixed', right: rightOffset, bottom: 24, zIndex: 90,
           width: 60, height: 60, borderRadius: '50%', border: 'none', padding: 0,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           background: 'linear-gradient(135deg, #ff4a3d 0%, #e0101f 55%, #a8001a 100%)',
@@ -126,7 +127,7 @@ export default function Insights() {
           cursor: 'pointer',
           opacity: open ? 0 : 1, pointerEvents: open ? 'none' : 'auto',
           transform: open ? 'scale(0.85)' : 'scale(1)',
-          transition: 'opacity 0.15s ease, transform 0.15s ease',
+          transition: 'opacity 0.15s ease, transform 0.15s ease, right 0.2s ease',
         }}
         onMouseEnter={e => { if (!open) e.currentTarget.style.transform = 'scale(1.06)'; }}
         onMouseLeave={e => { if (!open) e.currentTarget.style.transform = 'scale(1)'; }}

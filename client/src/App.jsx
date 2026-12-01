@@ -252,8 +252,9 @@ function Dashboard() {
         />
       )}
 
-      {/* Ask — sticky bottom-left button that opens the Insights chat drawer */}
-      <Insights />
+      {/* Ask — sticky bottom-right button that opens the Insights chat drawer.
+          Sits just left of a detail panel (480px wide) when one is open. */}
+      <Insights rightOffset={detailOpen ? 504 : 24} />
 
       {/* Detail panel (writers view) */}
       {view === 'writers' && selectedWriter && (
