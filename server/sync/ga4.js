@@ -138,16 +138,33 @@ function parseRows(response) {
 // window, so a 10,000-row read only ever saw the busiest ~6%. Rows are ordered
 // by the dimensions (not a metric) so the order stays stable across pages
 // even though today's counts keep moving between requests.
-const PAGE_SIZE = 100000;
-async function ga4Paged(body) {
+//
+// Memory: the server has 512 MB. At 100,000 rows a page, with every row held
+// until the last one arrived, a 90-day per-article pull needed more than that
+// and crashed the process. So pages are small, and `keep` throws away rows that
+// aren't needed (nearly all of them — most pagePaths aren't our articles) as
+// each page arrives.
+const PAGE_SIZE = 25000;
+async function ga4Paged(body, keep) {
   const rows = [];
   const orderBys = body.dimensions.map(d => ({ dimension: { dimensionName: d.name } }));
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const res = await ga4Request(':runReport', { ...body, orderBys, limit: PAGE_SIZE, offset });
-    rows.push(...parseRows(res));
+    for (const row of parseRows(res)) {
+      if (!keep || keep(row)) rows.push(row);
+    }
     if (offset + PAGE_SIZE >= (res.rowCount || 0)) break;
   }
   return rows;
+}
+
+// ga4Paged filter: only rows whose pagePath is one of our articles (any
+// trailing-slash spelling), given a pathname → wp_id map.
+function onOurPages(pathMap) {
+  return (row) => {
+    const path = (row.pagePath || '').replace(/\/$/, '') || '/';
+    return pathMap.has(path) || pathMap.has(path + '/');
+  };
 }
 
 // ── Sync ──────────────────────────────────────────────────────────────────────
@@ -182,6 +199,7 @@ export async function syncGA4() {
   const allMetrics = new Map(); // wp_id → metrics
 
   console.log('[GA4] Starting analytics sync');
+  const ours = onOurPages(pathMap);
 
   try {
     // ── Query 1: Main metrics ─────────────────────────────────────────────────
@@ -205,7 +223,7 @@ export async function syncGA4() {
         { name: 'sessions' },
         { name: 'publisherAdImpressions' },
       ],
-    });
+    }, ours);
 
     for (const row of mainRows) {
       const path = (row.pagePath || '').replace(/\/$/, '') || '/';
@@ -247,7 +265,7 @@ export async function syncGA4() {
       dimensionFilter: { orGroup: { expressions: DFW_CITIES.map(c => ({
         filter: { fieldName: 'city', stringFilter: { matchType: 'CONTAINS', value: c } },
       })) } },
-    });
+    }, ours);
 
     for (const row of geoRows) {
       if (!isDFW(row.city)) continue;
@@ -269,7 +287,7 @@ export async function syncGA4() {
           stringFilter: { matchType: 'EXACT', value: '3 or more sessions, last 30 days' },
         },
       },
-    });
+    }, ours);
 
     for (const row of loyalRows) {
       const path = (row.pagePath || '').replace(/\/$/, '') || '/';
@@ -310,7 +328,7 @@ export async function syncGA4() {
       dimensionFilter: {
         filter: { fieldName: 'eventName', stringFilter: { matchType: 'EXACT', value: 'subscribe_click' } },
       },
-    });
+    }, ours);
 
     for (const row of subRows) {
       const path = (row.pagePath || '').replace(/\/$/, '') || '/';
@@ -329,7 +347,7 @@ export async function syncGA4() {
       dimensionFilter: {
         filter: { fieldName: 'eventName', stringFilter: { matchType: 'EXACT', value: 'email_signup' } },
       },
-    });
+    }, ours);
 
     for (const row of signupRows) {
       const path = (row.pagePath || '').replace(/\/$/, '') || '/';
@@ -496,7 +514,16 @@ export async function syncGA4Lifetime() {
 
 // The same per-article pass over any window — the Content tab's date range
 // runs it for "last 7 days", "this year", etc. (see utils/rangeMetrics.js).
-export async function fetchGA4ArticleMetrics(startDate, endDate) {
+// One pass runs at a time: two people picking different ranges (or a range
+// picked during the daily lifetime pass) would otherwise double the memory use.
+let articlePassQueue = Promise.resolve();
+export function fetchGA4ArticleMetrics(startDate, endDate) {
+  const run = articlePassQueue.then(() => runArticlePass(startDate, endDate));
+  articlePassQueue = run.catch(() => {}); // a failed pass must not block the next
+  return run;
+}
+
+async function runArticlePass(startDate, endDate) {
   const db = getDb();
   const content = db.prepare("SELECT wp_id, url FROM content WHERE url IS NOT NULL AND url != ''").all();
   const pathMap = new Map();
@@ -514,6 +541,7 @@ export async function fetchGA4ArticleMetrics(startDate, endDate) {
     return pathMap.get(path) || pathMap.get(path + '/');
   };
 
+  const ours = onOurPages(pathMap);
   const dateRanges = [{ startDate, endDate }];
   const result = new Map();
   const entry = (wpId) => {
@@ -534,7 +562,7 @@ export async function fetchGA4ArticleMetrics(startDate, endDate) {
       { name: 'sessions' },
       { name: 'publisherAdImpressions' },
     ],
-  });
+  }, ours);
   for (const row of mainRows) {
     const wpId = wpIdFor(row.pagePath);
     if (!wpId) continue;
@@ -557,7 +585,7 @@ export async function fetchGA4ArticleMetrics(startDate, endDate) {
     dimensionFilter: { orGroup: { expressions: DFW_CITIES.map(c => ({
       filter: { fieldName: 'city', stringFilter: { matchType: 'CONTAINS', value: c } },
     })) } },
-  });
+  }, ours);
   for (const row of geoRows) {
     if (!isDFW(row.city)) continue;
     const wpId = wpIdFor(row.pagePath);
@@ -574,7 +602,7 @@ export async function fetchGA4ArticleMetrics(startDate, endDate) {
         stringFilter: { matchType: 'EXACT', value: '3 or more sessions, last 30 days' },
       },
     },
-  });
+  }, ours);
   for (const row of loyalRows) {
     const wpId = wpIdFor(row.pagePath);
     if (wpId && result.has(wpId)) result.get(wpId).loyal_users += Math.round(row.activeUsers || 0);
@@ -798,13 +826,14 @@ export async function syncGA4ByDevice() {
     return byKey.get(key);
   };
 
+  const ours = onOurPages(pathMap);
   const range = [{ startDate: '30daysAgo', endDate: 'today' }];
   const dims = [{ name: 'pagePath' }, { name: 'deviceCategory' }];
 
   for (const row of await ga4Paged({
     dateRanges: range, dimensions: dims,
     metrics: [{ name: 'screenPageViews' }, { name: 'activeUsers' }, { name: 'averageSessionDuration' }, { name: 'sessions' }],
-  })) {
+  }, ours)) {
     // Accumulate, don't assign: GA4 can return one article under several
     // pagePath variants (e.g. with and without a trailing slash) that all
     // normalize to the same key — assigning let a tiny variant overwrite the
@@ -828,7 +857,7 @@ export async function syncGA4ByDevice() {
     dimensionFilter: { orGroup: { expressions: DFW_CITIES.map(c => ({
       filter: { fieldName: 'city', stringFilter: { matchType: 'CONTAINS', value: c } },
     })) } },
-  })) {
+  }, ours)) {
     if (!isDFW(row.city)) continue;
     const m = slot(row); if (m) m.inmarket_pageviews += Math.round(row.activeUsers || 0);
   }
@@ -836,14 +865,14 @@ export async function syncGA4ByDevice() {
   for (const row of await ga4Paged({
     dateRanges: range, dimensions: [...dims, { name: 'audienceName' }], metrics: [{ name: 'activeUsers' }],
     dimensionFilter: { filter: { fieldName: 'audienceName', stringFilter: { matchType: 'EXACT', value: '3 or more sessions, last 30 days' } } },
-  })) {
+  }, ours)) {
     const m = slot(row); if (m) m.loyal_users += Math.round(row.activeUsers || 0);
   }
 
   for (const row of await ga4Paged({
     dateRanges: range, dimensions: [...dims, { name: 'eventName' }], metrics: [{ name: 'eventCount' }],
     dimensionFilter: { filter: { fieldName: 'eventName', stringFilter: { matchType: 'EXACT', value: 'subscribe_click' } } },
-  })) {
+  }, ours)) {
     const m = slot(row); if (m) m.subscribe_clicks += Math.round(row.eventCount || 0);
   }
 
