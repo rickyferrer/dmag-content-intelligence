@@ -9,7 +9,7 @@ import { syncMarfeel } from './marfeel.js';
 import { classifyUnclassified } from '../classify/userNeeds.js';
 import { classifyVoicesUnclassified } from '../classify/voice.js';
 import { classifyCategoriesUnclassified } from './nlp.js';
-import { getDb, setSyncState, getSettings } from '../db.js';
+import { getDb, setSyncState, clearSyncState, getSettings } from '../db.js';
 import { getScoreParams, valueToScore, shapeForLifetime } from '../utils/trueValue.js';
 import { runBenchmarkCheck } from '../utils/benchmarkCheck.js';
 import { shopifyConfigured, syncShopifySales } from './shopify.js';
@@ -272,6 +272,7 @@ export async function runAnalyticsSync() {
     try {
       ga4Metrics = await syncGA4();
       setSyncState('last_ga4_sync', snapshotAt);
+      clearSyncState('last_ga4_sync_error');
     } catch (err) {
       console.error('[Scheduler] GA4 sync error:', err.message);
       setSyncState('last_ga4_sync_error', err.message);
@@ -621,6 +622,7 @@ export async function runAnalyticsSync() {
         console.log(`[Scheduler] GSC: ${gscInserted} query rows written for ${gscMatched} articles`);
       }
       setSyncState('last_gsc_sync', snapshotAt);
+      clearSyncState('last_gsc_sync_error');
     } catch (err) {
       console.error('[Scheduler] GSC sync error:', err.message);
       setSyncState('last_gsc_sync_error', err.message);
@@ -666,6 +668,7 @@ export async function runAnalyticsSync() {
         console.log(`[Scheduler] GSC trend: ${trendUpserted} day rows written for ${trendMatched} articles`);
       }
       setSyncState('last_gsc_trend_sync', snapshotAt);
+      clearSyncState('last_gsc_trend_sync_error');
     } catch (err) {
       console.error('[Scheduler] GSC trend sync error:', err.message);
       setSyncState('last_gsc_trend_sync_error', err.message);
@@ -679,6 +682,7 @@ export async function runAnalyticsSync() {
 
     // Only a run that saved a snapshot counts as a completed sync.
     setSyncState(haveGA4 ? 'last_analytics_sync' : 'last_analytics_sync_skipped', snapshotAt);
+    if (haveGA4) clearSyncState('last_analytics_sync_skipped');
 
   } catch (err) {
     console.error('[Scheduler] Analytics sync error:', err.message);

@@ -778,6 +778,13 @@ export function setSyncState(key, value) {
   `).run(key, value);
 }
 
+// Drops a sync_state row. Used to clear a "last error" marker once the step
+// that wrote it succeeds, so the Settings page only shows a failure while it
+// is still the latest outcome.
+export function clearSyncState(key) {
+  getDb().prepare('DELETE FROM sync_state WHERE key = ?').run(key);
+}
+
 export function getSettings() {
   const db = getDb();
   const rows = db.prepare('SELECT key, value FROM settings').all();
