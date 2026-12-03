@@ -13,6 +13,7 @@ export default function Newsletters() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [tab, setTab] = useState('overall');
+  const [sales, setSales] = useState(false);
 
   useEffect(() => {
     api.getNewsletters().then(setData).catch(e => setError(e.message || 'Could not load newsletters.'));
@@ -54,9 +55,9 @@ export default function Newsletters() {
           </p>
         </Card>
       ) : tab === 'overall' ? (
-        <Overall data={data} byNl={byNl} onPick={setTab} />
-      ) : tab === 'sales' ? (
-        <Sales data={data} byNl={byNl} />
+        sales
+          ? <Sales data={data} byNl={byNl} toggle={<SalesToggle on={sales} onChange={setSales} />} />
+          : <Overall data={data} byNl={byNl} onPick={setTab} toggle={<SalesToggle on={sales} onChange={setSales} />} />
       ) : picked?.rss ? (
         <FrontBurnerDetail key={tab} nl={picked} sends={byNl.get(tab).sends} links={byNl.get(tab).links} fbImport={data.frontburnerImport} events={data.events} />
       ) : picked ? (
@@ -81,7 +82,7 @@ function SubNav({ groups, nlById, tab, onChange }) {
   const label = { fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginRight: 2 };
   return (
     <nav aria-label="Newsletters" style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 22px', alignItems: 'center' }}>
-      <div style={{ display: 'flex', gap: 6 }}>{btn('overall', 'All newsletters')}{btn('sales', 'Sales view')}</div>
+      <div style={{ display: 'flex', gap: 6 }}>{btn('overall', 'All newsletters')}</div>
       {groups.map(g => (
         <div key={g.name} style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={label}>{g.name}</span>
@@ -89,6 +90,25 @@ function SubNav({ groups, nlById, tab, onChange }) {
         </div>
       ))}
     </nav>
+  );
+}
+
+// Switches the All newsletters page between the editorial numbers (bots
+// excluded) and the ad-sales numbers (bots included). Same look as the
+// header's Comparisons switch.
+function SalesToggle({ on, onChange }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)}
+      title="Show the numbers HubSpot reports to advertisers, bots included"
+      style={{
+        all: 'unset', marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', userSelect: 'none',
+        fontSize: 12.5, color: on ? 'var(--text-primary)' : 'var(--text-muted)',
+      }}>
+      Sales view
+      <span style={{ position: 'relative', width: 34, height: 18, borderRadius: 9, background: on ? 'var(--accent-gold)' : 'var(--border)', transition: 'background 0.15s', flexShrink: 0 }}>
+        <span style={{ position: 'absolute', top: 2, left: on ? 18 : 2, width: 14, height: 14, borderRadius: '50%', background: '#fff', transition: 'left 0.15s' }} />
+      </span>
+    </button>
   );
 }
 
@@ -119,7 +139,7 @@ function rowsFor(data, byNl, period, bots) {
   }).filter(r => r.t);
 }
 
-function Overall({ data, byNl, onPick }) {
+function Overall({ data, byNl, onPick, toggle }) {
   const [period, setPeriod] = useState('cleanup');
   const rows = rowsFor(data, byNl, period, false);
   const all = totals(rows.flatMap(r => r.sends));
@@ -130,6 +150,7 @@ function Overall({ data, byNl, onPick }) {
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
         <Seg label="Period" value={period} onChange={setPeriod} options={Object.entries(PERIODS).map(([k, v]) => [k, v.label])} />
         <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Rates exclude bots and are computed from summed counts, so bigger sends weigh more.</span>
+        {toggle}
       </div>
 
       <Kpis items={[
@@ -190,7 +211,7 @@ function EmailTraffic({ data }) {
   );
 }
 
-function Sales({ data, byNl }) {
+function Sales({ data, byNl, toggle }) {
   const [period, setPeriod] = useState('recent');
   const rows = rowsFor(data, byNl, period, true);
   const all = totals(rows.flatMap(r => r.sends), { bots: true });
@@ -203,8 +224,9 @@ function Sales({ data, byNl }) {
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
         <Seg label="Period" value={period} onChange={setPeriod} options={order.map(k => [k, PERIODS[k].label])} />
         <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-          These numbers include bot opens and clicks, as HubSpot reports them to advertisers. Use the other pages for editorial decisions.
+          These numbers include bot opens and clicks, as HubSpot reports them to advertisers. Turn Sales view off for editorial decisions.
         </span>
+        {toggle}
       </div>
 
       <Kpis items={[
