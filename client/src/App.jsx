@@ -22,6 +22,7 @@ import AccountMenu from './components/AccountMenu.jsx';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { api } from './api/index.js';
 import Spinner from './components/Spinner.jsx';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 
 const NAV = [
   { id: 'overview',      label: 'Overview' },
@@ -225,6 +226,7 @@ function Dashboard() {
           </h1>
         </div>
 
+        <ErrorBoundary resetKey={view}>
         {view === 'overview'  && <Overview />}
         {view === 'content'   && <ContentTable onSelect={handleSelect} />}
         {view === 'sections'  && <Sections />}
@@ -237,6 +239,7 @@ function Dashboard() {
         {view === 'coverage'       && <CoverageGaps />}
         {view === 'newsletters'    && <Newsletters />}
         {view === 'settings'  && <Settings />}
+        </ErrorBoundary>
       </main>
 
       {/* Detail panel (content view) */}

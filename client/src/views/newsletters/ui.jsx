@@ -64,14 +64,17 @@ export const grid2 = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, m
 const tickDate = (t) => fmtDate(new Date(t).toISOString().slice(0, 10));
 const axisStyle = { fontSize: 11, fill: 'var(--text-muted)' };
 
-function TipBox({ active, payload, fmt, label: labelFor }) {
+// Recharts passes its own `label` (the hovered x value) to custom tooltip
+// content and it overrides ours, so the heading function is `headingFor`.
+function TipBox({ active, payload, fmt, headingFor }) {
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
+  const show = typeof fmt === 'function' ? fmt : (v) => v;
   return (
     <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 6, padding: '7px 9px', fontSize: 12, boxShadow: '0 4px 14px rgb(0 0 0 / .12)', maxWidth: 280 }}>
-      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-muted)' }}>{labelFor ? labelFor(p) : fmtDate(p.date)}</div>
+      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-muted)' }}>{typeof headingFor === 'function' ? headingFor(p) : fmtDate(p.date)}</div>
       {payload.filter(x => x.dataKey !== 'trend' && x.value != null).map(x => (
-        <div key={x.dataKey}>{x.name}: <b>{fmt(x.value)}</b></div>
+        <div key={x.dataKey}>{x.name}: <b>{show(x.value)}</b></div>
       ))}
       {p.subject && <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>{p.subject}</div>}
     </div>
@@ -129,7 +132,7 @@ export function CatBars({ data, fmt, height = 220, highlight, layout = 'vertical
             <CartesianGrid stroke="var(--border-subtle)" horizontal={false} />
             <XAxis type="number" tickFormatter={fmt} tick={axisStyle} />
             <YAxis type="category" dataKey="label" width={150} tick={{ fontSize: 12, fill: 'var(--text-secondary)' }} />
-            <Tooltip content={<TipBox fmt={fmt} label={(p) => p.label} />} />
+            <Tooltip content={<TipBox fmt={fmt} headingFor={(p) => p.label} />} />
             {avgLine != null && <ReferenceLine x={avgLine} stroke="var(--text-secondary)" strokeDasharray="4 3" />}
             <Bar dataKey="value" name="Value" radius={[0, 3, 3, 0]} maxBarSize={18} label={{ position: 'right', fontSize: 11, fill: 'var(--text-secondary)', formatter: fmt }}>
               {data.map((d, i) => <Cell key={i} fill={highlight?.(d) ? ACCENT : ACCENT_SOFT} />)}
@@ -146,7 +149,7 @@ export function CatBars({ data, fmt, height = 220, highlight, layout = 'vertical
           <CartesianGrid stroke="var(--border-subtle)" vertical={false} />
           <XAxis dataKey="label" tick={axisStyle} interval={data.length > 8 ? 'preserveStartEnd' : 0} minTickGap={6} />
           <YAxis tickFormatter={fmt} tick={axisStyle} width={54} />
-          <Tooltip content={<TipBox fmt={fmt} label={(p) => p.label} />} />
+          <Tooltip content={<TipBox fmt={fmt} headingFor={(p) => p.label} />} />
           <Bar dataKey="value" name="Value" fill={ACCENT} radius={[3, 3, 0, 0]} maxBarSize={36} />
         </BarChart>
       </ResponsiveContainer>

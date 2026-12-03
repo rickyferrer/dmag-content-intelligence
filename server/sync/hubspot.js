@@ -210,6 +210,9 @@ export async function syncHubspotNewsletters({ days = Number(process.env.NEWSLET
     if (!n) continue;
     const when = e.publishDate || e.publishedAt;
     if (!when) continue;
+    // Scheduled emails have a future publish date and no stats yet; they get
+    // picked up by the sync after they go out.
+    if (Date.parse(when) > started.getTime() || e.state === 'SCHEDULED') continue;
     const { date, time } = central(when);
     const delivered = counter(e.stats?.counters, 'delivered') || 0;
     const key = `${n.id}|${date}`;
@@ -243,12 +246,21 @@ export async function syncHubspotNewsletters({ days = Number(process.env.NEWSLET
   const delLinks = db.prepare('DELETE FROM nl_link_clicks WHERE newsletter = ? AND send_date = ?');
   const insLink = db.prepare('INSERT INTO nl_link_clicks (newsletter, send_date, url, title, clicks, clicks_all) VALUES (?, ?, ?, ?, ?, ?)');
 
+  // Earlier syncs saved scheduled emails before they went out; drop those.
+  const today = started.toLocaleDateString('en-CA', { timeZone: TZ });
+  db.transaction(() => {
+    for (const t of ['nl_sections', 'nl_link_clicks']) {
+      db.prepare(`DELETE FROM ${t} WHERE send_date > ? AND (newsletter, send_date) IN (SELECT newsletter, send_date FROM nl_sends WHERE source = 'api' AND send_date > ?)`).run(today, today);
+    }
+    db.prepare("DELETE FROM nl_sends WHERE source = 'api' AND send_date > ?").run(today);
+  })();
+
   let eventsBlocked = false;
   for (const { n, e, date, time } of picked.values()) {
     result.matched[n.id] = (result.matched[n.id] || 0) + 1;
     try {
       const counters = e.stats?.counters || {};
-      if (!result.counter_keys) result.counter_keys = Object.keys(counters);
+      if (!result.counter_keys?.length) result.counter_keys = Object.keys(counters);
       const prev = existing.get(n.id, date);
       const wantEvents = forceEvents || !prev?.events_synced_at || prev.source !== 'api' || date >= eventsCutoff;
 
