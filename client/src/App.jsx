@@ -14,6 +14,7 @@ import Goals from './views/Goals.jsx';
 import Insights from './views/Insights.jsx';
 import CoverageGaps from './views/CoverageGaps.jsx';
 import Settings from './views/Settings.jsx';
+import Newsletters from './views/Newsletters.jsx';
 import { ComparisonProvider } from './context/ComparisonContext.jsx';
 import ComparisonToggle from './components/ComparisonToggle.jsx';
 import Login from './views/Login.jsx';
@@ -29,6 +30,7 @@ const NAV = [
   { id: 'publications',  label: 'Publications' },
   { id: 'writers',       label: 'Writers' },
   { id: 'sources',       label: 'Sources' },
+  { id: 'newsletters',   label: 'Newsletters' },
   { id: 'needs',          label: 'User Needs' },
   { id: 'vulnerability',  label: 'AI Vulnerability' },
   { id: 'goals',          label: 'Goals' },
@@ -233,6 +235,7 @@ function Dashboard() {
         {view === 'vulnerability'  && <Vulnerability />}
         {view === 'goals'          && <Goals />}
         {view === 'coverage'       && <CoverageGaps />}
+        {view === 'newsletters'    && <Newsletters />}
         {view === 'settings'  && <Settings />}
       </main>
 

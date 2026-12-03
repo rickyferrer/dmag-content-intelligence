@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getSyncStatus, runContentSync, runStreamSync, runShopifySync, runClaritySync, runCompetitorSync, runAnalyticsSync, runClassification, runCategoryClassification, runVoiceClassification } from '../sync/scheduler.js';
+import { getSyncStatus, runNewsletterSync, runContentSync, runStreamSync, runShopifySync, runClaritySync, runCompetitorSync, runAnalyticsSync, runClassification, runCategoryClassification, runVoiceClassification } from '../sync/scheduler.js';
 import { logAudit } from '../db.js';
 import { requireAdmin } from '../auth.js';
 
@@ -37,6 +37,10 @@ router.post('/trigger', requireAdmin, async (req, res) => {
     // manual "sync everything" doesn't spend one of Clarity's ~10 daily calls.
     if (type === 'clarity' || type === 'all') {
       await runClaritySync({ force: type === 'clarity' }).catch(err => console.error('[Sync API] Clarity sync error:', err.message));
+    }
+    // Not part of 'all': a full newsletter re-read is its own trigger.
+    if (type === 'newsletters') {
+      await runNewsletterSync({ forceEvents: !!req.body?.forceEvents }).catch(err => console.error('[Sync API] Newsletter sync error:', err.message));
     }
     if (type === 'analytics' || type === 'all') {
       await runAnalyticsSync().catch(err => console.error('[Sync API] Analytics sync error:', err.message));

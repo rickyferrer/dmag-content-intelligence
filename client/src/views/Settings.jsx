@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../api/index.js';
 import UserManagement from '../components/UserManagement.jsx';
 import ShopifyImport from '../components/ShopifyImport.jsx';
+import NewsletterImport from '../components/NewsletterImport.jsx';
 import AudienceContext from '../components/AudienceContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -331,7 +332,7 @@ export default function Settings() {
 
         {isAdmin && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {['all', 'content', 'analytics', 'shopify', 'clarity', 'classify'].map(type => (
+            {['all', 'content', 'analytics', 'shopify', 'clarity', 'classify', 'newsletters'].map(type => (
               <button
                 key={type}
                 onClick={() => handleTriggerSync(type)}
@@ -349,6 +350,7 @@ export default function Settings() {
         )}
 
         {isAdmin && <ShopifyImport />}
+        {isAdmin && <NewsletterImport />}
         {isAdmin && <AudienceContext />}
       </div>
 

@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { DATA_START } from './utils/dataStart.js';
+import { initNewsletterSchema } from './newsletters/store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, '..', 'content.db');
@@ -690,6 +691,8 @@ function initSchema() {
   for (const [key, value] of Object.entries(benchmarks)) {
     upsertSetting.run(key, value);
   }
+
+  initNewsletterSchema(db);
 }
 
 // actor: the signed-in username (req.auth.user), or 'system' for

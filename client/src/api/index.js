@@ -74,6 +74,10 @@ export const api = {
 
   // Sync
   getSyncStatus: () => apiFetch('/sync/status'),
+
+  // Newsletters
+  getNewsletters: () => apiFetch('/newsletters'),
+  importNewsletterHistory: (html, filename) => apiFetch('/newsletters/import', { method: 'POST', body: html, headers: { 'Content-Type': 'text/html', 'X-Filename': encodeURIComponent(filename || '') } }),
   triggerSync: (type = 'all') => apiFetch('/sync/trigger', { method: 'POST', body: JSON.stringify({ type }) }),
 
   importShopifyHistory: (csvText, dryRun) => apiFetch('/analytics/shopify-import' + (dryRun ? '?dryRun=1' : ''), { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: csvText }),

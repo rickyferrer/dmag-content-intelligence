@@ -13,6 +13,7 @@ import goalsRoutes from './routes/goals.js';
 import coverageRoutes from './routes/coverage.js';
 import authRoutes from './routes/auth.js';
 import usersRoutes from './routes/users.js';
+import newsletterRoutes from './routes/newsletters.js';
 import { attachUser, requireAuth, requireAdmin, bootstrapAdmin } from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -63,6 +64,7 @@ app.use('/api/insights', requireAuth, insightsRoutes);
 app.use('/api/goals', requireAuth, goalsRoutes);
 app.use('/api/coverage', requireAuth, coverageRoutes); // run is admin-only inside coverage.js
 app.use('/api/sync', requireAuth, syncRoutes); // trigger is admin-only inside sync.js
+app.use('/api/newsletters', requireAuth, newsletterRoutes); // import is admin-only inside newsletters.js
 
 // Admin only
 app.use('/api/settings', requireAuth, settingsRoutes); // GET / is readable by anyone signed in; every other route requires admin internally (see settings.js)

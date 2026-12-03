@@ -732,3 +732,27 @@ export async function syncMarfeel() {
   console.log(`[Marfeel] Sync complete: ${allMetrics.size} URLs`);
   return { metrics: allMetrics, sourcesByUrl, sourceDaily, newsletterYesterday };
 }
+
+// Unique site visitors who arrived from HubSpot email (Marfeel source
+// "Hs_email") over the last 7 complete days — run on a Monday, that's the
+// Monday-to-Sunday week just ended. Feeds the Newsletters tab's "Website
+// traffic from email" chart, which the hand-built reports filled from weekly
+// Marfeel exports. The source's `total` over the range is taken as its unique
+// count; returns null if the source isn't in the response.
+export async function fetchEmailTrafficLastWeek() {
+  if (!PASSWORD) return null;
+  const token = await getToken();
+  const resp = await marfeelQuery(token, {
+    dates: { last: { number: 7, dimension: 'day' } },
+    granularity: 'daily',
+    filters: [],
+    groupBy: ['source'],
+    metrics: ['uniqueUsers'],
+    order: { metric: 'uniqueUsers', sort: 'DESC' },
+    limit: 500,
+    from: 0,
+  });
+  const values = resp?.[0]?.actualData?.values || [];
+  const hit = values.find(v => (v?.items || []).some(i => i.type === 'source' && /^hs[_ -]?email$/i.test(String(i.value))));
+  return hit && typeof hit.total === 'number' ? hit.total : null;
+}

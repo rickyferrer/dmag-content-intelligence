@@ -117,6 +117,20 @@ const SCHEMA_PROMPT = `You are an analyst answering questions about D Magazine's
     this table can't give an exact period-unique count for users — do not SUM the users or
     loyal_users columns across more than one row and present it as a total.
 
+**nl_sends** — one row per newsletter send (HubSpot email): newsletter, send_date, send_time, subject, delivered, bounces, unsubs, spam,
+  uopens, topens, uclicks, tclicks (bots excluded), uopens_all, topens_all, uclicks_all, tclicks_all (bots included),
+  read_pct, skim_pct, glance_pct, click_desktop, click_mobile, estimated, source ('import' = from the hand-built reports, 'api' = synced from HubSpot)
+  - newsletter is one of: dbrief (DBrief), sidedish (SideDish), thingstodo (Things To Do), strongside (StrongSide), frontburner (FrontBurner Daily Recap), dceo (D CEO Weekly), dceorealestate (D CEO Real Estate), hotproperties (Hot Properties), athome (AtHome)
+  - Open rate = SUM(uopens) / SUM(delivered). Click-through = SUM(uclicks) / SUM(uopens). Use the bots-excluded columns unless asked about reach or sales numbers.
+  - HubSpot began filtering bot opens and clicks on 2026-07-16, and unengaged contacts were removed on 2026-08-15, so rates before and after those dates aren't directly comparable — say so when comparing across them.
+  - estimated = 1 marks FrontBurner sends estimated from weekday totals; they have no unsubscribe or bounce counts.
+
+**nl_sections** — estimated clicks per email section per send: newsletter, send_date, section, clicks (bots excluded), clicks_all.
+
+**nl_link_clicks** — clicks per URL per send (synced sends only): newsletter, send_date, url, title, clicks, clicks_all.
+
+**nl_email_traffic** — weekly unique site visitors who arrived from any HubSpot email (Marfeel): week_start (a Monday), users. Can't be split by newsletter, and weeks can't be summed into a unique total.
+
 ## Rules
 - Only SELECT queries. Use LIMIT for exploratory queries.
 - Prefer concrete numbers and article titles over vague summaries.

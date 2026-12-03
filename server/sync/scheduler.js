@@ -19,6 +19,9 @@ import { recordNewsletterYesterday } from './newsletterDaily.js';
 import { captureSubscribeClicks } from './subscribeClicksDaily.js';
 import { syncGSC, syncGSCTrend } from './gsc.js';
 import { clarityConfigured, syncClarity } from './clarity.js';
+import { hubspotConfigured, syncHubspotNewsletters } from './hubspot.js';
+import { fetchEmailTrafficLastWeek } from './marfeel.js';
+import { centralDate } from './newsletterDaily.js';
 
 let syncRunning = false;
 let analyticsRunning = false;
@@ -173,6 +176,43 @@ export async function runClaritySync({ force = false } = {}) {
   } catch (err) {
     console.error('[Scheduler] Clarity sync error:', err.message);
     setSyncState('last_clarity_sync_status', JSON.stringify({ error: err.message, at: new Date().toISOString() }));
+  }
+}
+
+// Newsletter sends, opens, clicks and section clicks from HubSpot (Newsletters
+// tab). Skipped quietly without HUBSPOT_TOKEN. `forceEvents` re-reads every
+// send's opens and clicks in the window, not just recent ones.
+let newsletterSyncRunning = false;
+export async function runNewsletterSync({ forceEvents = false } = {}) {
+  if (!hubspotConfigured()) {
+    console.log('[Scheduler] HubSpot not configured (HUBSPOT_TOKEN) — skipping newsletter sync');
+    return;
+  }
+  if (newsletterSyncRunning) return;
+  newsletterSyncRunning = true;
+  try {
+    const result = await syncHubspotNewsletters({ forceEvents });
+    setSyncState('last_newsletter_sync_status', JSON.stringify({ saved: result.saved, errors: result.errors?.length || 0, at: new Date().toISOString() }));
+  } catch (err) {
+    console.error('[Scheduler] Newsletter sync error:', err.message);
+    setSyncState('last_newsletter_sync_status', JSON.stringify({ error: err.message, at: new Date().toISOString() }));
+  } finally {
+    newsletterSyncRunning = false;
+  }
+}
+
+// Weekly unique visitors from HubSpot email, from Marfeel. Runs Mondays, when
+// "the last 7 complete days" is exactly the Monday-to-Sunday week just ended.
+export async function runEmailTrafficSync() {
+  try {
+    const users = await fetchEmailTrafficLastWeek();
+    if (users == null) { console.log('[Scheduler] Email traffic: Hs_email source not found in Marfeel response'); return; }
+    const weekStart = centralDate(7);
+    getDb().prepare(`INSERT INTO nl_email_traffic (week_start, users, source) VALUES (?, ?, 'marfeel')
+      ON CONFLICT(week_start) DO UPDATE SET users = excluded.users, source = 'marfeel'`).run(weekStart, users);
+    console.log(`[Scheduler] Email traffic: week of ${weekStart}, ${users} users`);
+  } catch (err) {
+    console.error('[Scheduler] Email traffic sync error:', err.message);
   }
 }
 
@@ -788,6 +828,10 @@ export function initScheduler() {
   // Central, after the 6am sync so the week's agenda and our own published
   // content are fresh.
   cron.schedule('25 */3 * * *', () => { runCompetitorSync(); }, { timezone: 'America/Chicago' });
+  // Newsletters before the 6am full sync, so the two never overlap; Marfeel's
+  // email-traffic week closes on Sunday, so that one runs Monday mornings.
+  cron.schedule('15 5 * * *', () => { runNewsletterSync(); }, { timezone: 'America/Chicago' });
+  cron.schedule('50 6 * * 1', () => { runEmailTrafficSync(); }, { timezone: 'America/Chicago' });
   cron.schedule('0 7 * * 1', () => { runWeeklyCoverageReport(); }, { timezone: 'America/Chicago' });
 
   // First deploy: don't wait for the next 3-hour tick to start collecting.
