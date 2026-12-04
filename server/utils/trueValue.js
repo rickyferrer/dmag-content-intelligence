@@ -10,6 +10,9 @@
 //   - In-market (DFW) share, engagement time, and ad RPM use PER-READER
 //     RATES — these are quality signals where efficiency matters regardless
 //     of scale.
+//   - Engagement is reading time, LIFTED by reader response (Disqus
+//     commenters and emoji reactions, as raw counts). Response only ever
+//     adds: most articles draw none, and they score on reading time alone.
 //
 // A confidence factor shrinks scores for very low-traffic articles so a single
 // signup from 50 readers doesn't dominate over proven high-volume articles.
@@ -52,7 +55,15 @@ export const DEFAULT_BENCHMARKS = {
   // recalibrated too, or every article's Ad Revenue dimension score will
   // silently shift.
   adRpm:         71,
+  // Reader response: either of these on its own is a full response score, and
+  // mixes add up. Roughly the p99 of articles in the 30 days to 2026-12-04.
+  commenterCount: 5,   // distinct people commenting
+  reactionCount:  50,  // Disqus emoji votes
 };
+
+// How many Engagement points a full response score adds on top of reading
+// time (setting score_response_boost; 0 turns the lift off).
+export const DEFAULT_RESPONSE_BOOST = 50;
 
 // Metadata for each benchmark — shared by the recalibration check
 // (utils/benchmarkCheck.js, for rounding a computed percentile into a sane
@@ -65,6 +76,8 @@ export const BENCHMARK_META = {
   inmarketShare: { settingKey: 'benchmark_inmarket_share',  label: 'In-Market Share',       unit: 'share', round: 0.01 },
   engSeconds:    { settingKey: 'benchmark_eng_seconds',     label: 'Engagement Seconds',    unit: 'seconds', round: 10 },
   adRpm:         { settingKey: 'benchmark_ad_rpm',          label: 'Ad Revenue per 1,000',  unit: 'dollars', round: 1 },
+  commenterCount:{ settingKey: 'benchmark_commenter_count', label: 'Commenters',            unit: 'count', round: 1 },
+  reactionCount: { settingKey: 'benchmark_reaction_count',  label: 'Emoji Reactions',       unit: 'count', round: 5 },
 };
 
 export function getBenchmarks(settings = {}) {
@@ -84,6 +97,7 @@ export function getScoreParams(settings = {}) {
     wEng:      parseFloat(settings.score_w_engagement    ?? 15),
     wAd:       parseFloat(settings.score_w_ad_revenue    ?? 5),
     confK:     Math.max(0, parseFloat(settings.score_confidence_k ?? 100)),
+    responseBoost: Math.max(0, parseFloat(settings.score_response_boost ?? DEFAULT_RESPONSE_BOOST)),
     benchmarks: getBenchmarks(settings),
   };
 }
@@ -98,6 +112,9 @@ function signals(snap) {
     inmarketUsers: snap.ga4_inmarket_pageviews || 0, // DFW-geo active users — see sync/ga4.js Query 2 (field name predates that clarification)
     engagement: snap.ga4_avg_engagement_time || 0,
     ad:         snap.ga4_ad_revenue          || 0,
+    // Not on the snapshot: attached from utils/engagement.js's responseInputs().
+    commenters: snap.disqus_commenters       || 0,
+    reactions:  snap.disqus_reactions        || 0,
   };
 }
 
@@ -112,15 +129,19 @@ const cap100 = x => Math.max(0, Math.min(100, x));
 // passes the DB-backed values from getScoreParams()/getBenchmarks() so a
 // recalibration (see utils/benchmarkCheck.js) takes effect without a
 // code deploy.
-export function dimensionScores(snap, benchmarks = DEFAULT_BENCHMARKS) {
+export function dimensionScores(snap, benchmarks = DEFAULT_BENCHMARKS, responseBoost = DEFAULT_RESPONSE_BOOST) {
   const s = signals(snap);
   const per1k = s.users > 0 ? 1000 / s.users : 0;
+  const reading = cap100(s.engagement / benchmarks.engSeconds * 100);
+  const response = cap100((s.commenters / benchmarks.commenterCount + s.reactions / benchmarks.reactionCount) * 100);
   return {
     subscription: cap100(s.sub        / benchmarks.subCount   * 100),
     newsletter:   cap100(s.newsletter / benchmarks.newsCount  * 100),
     loyal:        cap100(s.loyalUsers / benchmarks.loyalCount * 100),
     inmarket:     cap100((s.users > 0 ? s.inmarketUsers / s.users : 0) / benchmarks.inmarketShare * 100),
-    engagement:   cap100(s.engagement / benchmarks.engSeconds * 100),
+    engagement:   cap100(reading + response * responseBoost / 100),
+    reading,
+    response,
     ad:           cap100((s.ad * per1k) / benchmarks.adRpm * 100),
   };
 }
@@ -146,13 +167,14 @@ function compositeScore(d, p) {
 }
 
 export function valueToScore(snap, p) {
-  return Math.round(compositeScore(dimensionScores(snap, p.benchmarks), p) * confidence(snap, p.confK));
+  return Math.round(compositeScore(dimensionScores(snap, p.benchmarks, p.responseBoost), p) * confidence(snap, p.confK));
 }
 
 // Full breakdown for the detail panel — reconciles exactly with the table score.
 export function getValueBreakdown(snap, settings) {
   const p = getScoreParams(settings);
-  const d = dimensionScores(snap, p.benchmarks);
+  const d = dimensionScores(snap, p.benchmarks, p.responseBoost);
+  const s = signals(snap);
   const conf = confidence(snap, p.confK);
   const composite = compositeScore(d, p);
   return {
@@ -160,6 +182,10 @@ export function getValueBreakdown(snap, settings) {
     composite: Math.round(composite),
     confidence: conf,
     dimensions: d,
+    engagementParts: {
+      reading: d.reading, response: d.response, lift: d.engagement - d.reading,
+      commenters: s.commenters, reactions: s.reactions,
+    },
     weights: { subscription: p.wSub, loyal: p.wLoyal, inmarket: p.wInmarket, newsletter: p.wNews, engagement: p.wEng, ad: p.wAd },
   };
 }
@@ -185,7 +211,8 @@ export function getValueBreakdown(snap, settings) {
 //
 // `totals` is { subscribeClicksTotal, newsletterSignupsTotal } — the same
 // historical+live merge already computed for display everywhere else in the
-// app (search this codebase for the "non-overlap merge" pattern).
+// app (search this codebase for the "non-overlap merge" pattern) — plus
+// `responses`, the article's lifetime { commenters, reactions }.
 // `lifetime` is a lifetime_metrics row, or null/undefined for an article it
 // hasn't reached yet — that article falls back to its rolling numbers, so it
 // still gets a score until the next sync fills it in.
@@ -194,6 +221,8 @@ export function shapeForLifetime(snap, totals, lifetime = null) {
     ...snap,
     ga4_subscribe_clicks:  totals.subscribeClicksTotal  ?? snap.ga4_subscribe_clicks,
     mf_newsletter_signups: totals.newsletterSignupsTotal ?? snap.mf_newsletter_signups,
+    disqus_commenters:     totals.responses?.commenters  ?? snap.disqus_commenters,
+    disqus_reactions:      totals.responses?.reactions   ?? snap.disqus_reactions,
   };
   if (!lifetime) return shaped;
   return {

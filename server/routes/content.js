@@ -7,7 +7,7 @@ import { getClarityForArticle } from '../sync/clarity.js';
 import { getValueBreakdown, shapeForLifetime } from '../utils/trueValue.js';
 import { pctChange, previousPeriodRange } from '../utils/period.js';
 import { resolveWindow, getWindowMetrics, applyWindow, dbWindowMetrics, applyDbWindow } from '../utils/rangeMetrics.js';
-import { engagementStatus, comparisonRanges, groupComments, groupReactions, articleEngagement } from '../utils/engagement.js';
+import { engagementStatus, comparisonRanges, groupComments, groupReactions, articleEngagement, responseInputs, noResponses } from '../utils/engagement.js';
 
 // The four real publications (see PUB_DISPLAY/PUB_LABELS duplicated the same
 // way across client/src/views/{ContentTable,Publications,PublicationDetail}.jsx)
@@ -534,7 +534,9 @@ router.get('/:id', (req, res) => {
   const clarity = getClarityForArticle(wpId, 30);
 
   const settings = getSettings();
-  const breakdown = getValueBreakdown(item, settings);
+  const response = responseInputs(db, { wpId: item.wp_id }).get(item.wp_id) || noResponses();
+  const rollingItem = { ...item, disqus_commenters: response.rolling.commenters, disqus_reactions: response.rolling.reactions };
+  const breakdown = getValueBreakdown(rollingItem, settings);
 
   // Lifetime breakdown — the same model and 0-100 scale over the article's
   // whole life: Subscribe Clicks/Newsletter use their full historical+rolling
@@ -549,9 +551,10 @@ router.get('/:id', (req, res) => {
     avg_engagement_time: item.lifetime_avg_engagement_time, ad_revenue: item.lifetime_ad_revenue,
   };
   const lifetimeBreakdown = getValueBreakdown(
-    shapeForLifetime(item, {
+    shapeForLifetime(rollingItem, {
       subscribeClicksTotal: item.subscribe_clicks_total,
       newsletterSignupsTotal: item.newsletter_signups_total,
+      responses: response.lifetime,
     }, lifetimeMetrics),
     settings
   );

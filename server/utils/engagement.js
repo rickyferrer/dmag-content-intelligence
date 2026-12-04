@@ -8,11 +8,64 @@
 import { getSyncState } from '../db.js';
 import { disqusConfigured, centralDay, parseDisqusTime } from '../sync/disqus.js';
 import { pctChange } from './period.js';
+import { DATA_START } from './dataStart.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const addDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * DAY_MS).toISOString().slice(0, 10);
 const diffDays = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY_MS);
 const mondayOf = (iso) => addDays(iso, -((new Date(iso + 'T00:00:00Z').getUTCDay() + 6) % 7));
+
+const NO_RESPONSE = { commenters: 0, reactions: 0 };
+export const noResponses = () => ({ rolling: { ...NO_RESPONSE }, lifetime: { ...NO_RESPONSE } });
+
+// Reader response per article, as Content Value counts it (utils/trueValue.js),
+// in the model's two windows. Returns Map(wp_id → { rolling, lifetime }), each
+// { commenters, reactions }; articles with neither are absent.
+//   commenters  distinct people, so one back-and-forth isn't scored per reply
+//   reactions   Disqus doesn't date votes. A thread newer than the window
+//               counts in full; an older one only for the increases seen
+//               between readings, so a re-dated guide's old votes stay out
+export function responseInputs(db, { now = new Date(), wpId = null } = {}) {
+  const from = addDays(centralDay(now), -29);
+  const only = wpId == null ? '' : 'AND t.wp_id = @wpId';
+  const params = { from, start: DATA_START, ...(wpId == null ? {} : { wpId }) };
+  const out = new Map();
+  const entry = (id) => out.get(id) || out.set(id, noResponses()).get(id);
+
+  for (const r of db.prepare(`
+    SELECT t.wp_id, COUNT(DISTINCT CASE WHEN d.date >= @from THEN d.author_key END) AS rolling,
+           COUNT(DISTINCT d.author_key) AS lifetime
+    FROM disqus_comments d JOIN disqus_threads t ON t.thread_id = d.thread_id
+    WHERE t.wp_id IS NOT NULL AND d.date >= @start ${only}
+    GROUP BY t.wp_id
+  `).all(params)) {
+    const e = entry(r.wp_id);
+    e.rolling.commenters = r.rolling;
+    e.lifetime.commenters = r.lifetime;
+  }
+
+  for (const t of db.prepare(`
+    SELECT t.wp_id, t.created_at, c.published_at,
+      (SELECT COALESCE(SUM(votes), 0) FROM disqus_reactions r WHERE r.thread_id = t.thread_id) AS total,
+      (SELECT COALESCE(SUM(delta), 0) FROM disqus_reaction_changes x WHERE x.thread_id = t.thread_id AND x.date >= @from) AS recent,
+      (SELECT COALESCE(SUM(delta), 0) FROM disqus_reaction_changes x WHERE x.thread_id = t.thread_id) AS tracked
+    FROM disqus_reaction_checks k
+    JOIN disqus_threads t ON t.thread_id = k.thread_id
+    JOIN content c ON c.wp_id = t.wp_id
+    WHERE 1 = 1 ${only}
+  `).all(params)) {
+    const born = t.created_at ? centralDay(new Date(t.created_at)) : '';
+    const published = (t.published_at || '').slice(0, 10);
+    const rolling = born >= from && published >= from ? t.total : t.recent;
+    const lifetime = born >= DATA_START ? t.total : t.tracked;
+    if (!rolling && !lifetime) continue;
+    const e = entry(t.wp_id);
+    // Withdrawn votes can net below zero.
+    e.rolling.reactions += Math.max(0, rolling);
+    e.lifetime.reactions += Math.max(0, lifetime);
+  }
+  return out;
+}
 
 // What the stored comments cover: complete from `covered_from` up to the last
 // sync. Anything outside that is missing, not zero.

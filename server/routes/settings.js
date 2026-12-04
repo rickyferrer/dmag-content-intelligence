@@ -30,6 +30,7 @@ router.put('/', (req, res) => {
     'score_w_engagement',
     'score_w_ad_revenue',
     'score_confidence_k',
+    'score_response_boost',
     ...ISSUE_SALES_SETTING_KEYS,
     ...Object.values(BENCHMARK_META).map(m => m.settingKey),
   ];

@@ -9,8 +9,9 @@ import { syncMarfeel } from './marfeel.js';
 import { classifyUnclassified } from '../classify/userNeeds.js';
 import { classifyVoicesUnclassified } from '../classify/voice.js';
 import { classifyCategoriesUnclassified } from './nlp.js';
-import { getDb, setSyncState, clearSyncState, getSettings } from '../db.js';
+import { getDb, getSyncState, setSyncState, clearSyncState, getSettings } from '../db.js';
 import { getScoreParams, valueToScore, shapeForLifetime } from '../utils/trueValue.js';
+import { responseInputs, noResponses } from '../utils/engagement.js';
 import { runBenchmarkCheck } from '../utils/benchmarkCheck.js';
 import { shopifyConfigured, syncShopifySales } from './shopify.js';
 import { syncGA4Sources, syncGA4DailyTotals, syncGA4ByDevice, syncGA4Lifetime } from './ga4.js';
@@ -53,7 +54,7 @@ export function scoreContent(db) {
 
   const rows = db.prepare(`
     SELECT
-      a.id,
+      a.id, a.wp_id,
       c.excluded_from_scoring AS excluded,
       a.ga4_users, a.ga4_pageviews, a.ga4_subscribe_clicks, a.mf_newsletter_signups,
       a.ga4_loyal_users, a.ga4_inmarket_pageviews, a.ga4_avg_engagement_time, a.ga4_ad_revenue,
@@ -85,20 +86,24 @@ export function scoreContent(db) {
 
   if (rows.length === 0) return;
 
+  const responses = responseInputs(db);
   const update = db.prepare('UPDATE analytics_snapshots SET true_value = ?, lifetime_value = ? WHERE id = ?');
   let scored = 0;
   db.transaction(() => {
     for (const row of rows) {
       if (row.excluded) { update.run(0, 0, row.id); continue; }
-      const lifetimeSnap = shapeForLifetime(row, {
+      const response = responses.get(row.wp_id) || noResponses();
+      const snap = { ...row, disqus_commenters: response.rolling.commenters, disqus_reactions: response.rolling.reactions };
+      const lifetimeSnap = shapeForLifetime(snap, {
         subscribeClicksTotal: row.subscribe_clicks_total,
         newsletterSignupsTotal: row.newsletter_signups_total,
+        responses: response.lifetime,
       }, row.lm_wp_id == null ? null : {
         users: row.lm_users, pageviews: row.lm_pageviews, sessions: row.lm_sessions,
         loyal_users: row.lm_loyal_users, inmarket_users: row.lm_inmarket_users,
         avg_engagement_time: row.lm_avg_engagement_time, ad_revenue: row.lm_ad_revenue,
       });
-      update.run(valueToScore(row, p), valueToScore(lifetimeSnap, p), row.id);
+      update.run(valueToScore(snap, p), valueToScore(lifetimeSnap, p), row.id);
       scored++;
     }
   })();
@@ -157,6 +162,7 @@ export async function runDisqusSync() {
     const result = await syncDisqus();
     setSyncState('last_disqus_sync_status', JSON.stringify({ ...result, at: new Date().toISOString() }));
     console.log(`[Scheduler] Disqus: ${result.new_or_updated + result.backfilled} comments read, reactions on ${result.reaction_threads} threads, ${result.requests} requests, history ${result.history}`);
+    scoreContent(getDb()); // comments and reactions feed Content Value
   } catch (err) {
     console.error('[Scheduler] Disqus sync error:', err.message);
     setSyncState('last_disqus_sync_status', JSON.stringify({ error: err.message, at: new Date().toISOString() }));
@@ -829,7 +835,22 @@ export function runBenchmarkCheckIfDue(force = false) {
   return flagged;
 }
 
+// Bump when the Content Value model changes, so the stored scores are redone
+// once on the next start instead of waiting for a sync.
+const SCORE_MODEL = 'reader-response-1';
+function rescoreIfModelChanged() {
+  if (getSyncState('score_model') === SCORE_MODEL) return;
+  try {
+    scoreContent(getDb());
+    setSyncState('score_model', SCORE_MODEL);
+  } catch (err) {
+    console.error('[Scheduler] Rescore for the new model failed:', err.message);
+  }
+}
+
 export function initScheduler() {
+  setImmediate(rescoreIfModelChanged);
+
   // Full sync once a day at 6:00am Central — content, then analytics
   // (GA4/Marfeel/GSC), then classification, run sequentially in that order
   // so each stage has fresh data from the one before it.

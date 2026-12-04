@@ -740,6 +740,7 @@ function initSchema() {
     score_w_engagement:   '15',  // reading depth / attention
     score_w_ad_revenue:   '5',   // ad revenue per reader (minor — avoids "just pageviews")
     score_confidence_k:   '100', // readers needed before an article earns full confidence
+    score_response_boost: '50',  // Engagement points a full comments/reactions response adds
   };
 
   const upsertSetting = db.prepare(`
@@ -763,6 +764,8 @@ function initSchema() {
     benchmark_inmarket_share:'0.51', // DFW-area users ÷ total users
     benchmark_eng_seconds:   '800',  // avg engagement seconds
     benchmark_ad_rpm:        '71',   // (notional) ad revenue per 1,000 readers
+    benchmark_commenter_count: '5',  // distinct commenters
+    benchmark_reaction_count:  '50', // Disqus emoji votes
   };
   for (const [key, value] of Object.entries(benchmarks)) {
     upsertSetting.run(key, value);

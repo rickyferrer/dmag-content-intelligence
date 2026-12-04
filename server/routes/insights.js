@@ -66,7 +66,7 @@ const SCHEMA_PROMPT = `You are an analyst answering questions about D Magazine's
     (subscribe clicks, loyal readers ga4_loyal_users [raw count — absolute reach, not a share of
     total users], in-market/DFW-reader share [ga4_inmarket_pageviews÷ga4_users — a rate,
     independent of loyalty, not the intersection ga4_loyal_inmarket_pv], newsletter signups,
-    engagement time, ad revenue per reader — weighted by strategic priority, shrunk by a
+    engagement (reading time, lifted by distinct commenters and emoji reactions), ad revenue per reader — weighted by strategic priority, shrunk by a
     traffic-confidence factor) but DIFFERENT time windows:
     - true_value: rolling ~30 days only, 0-100. This is what every grouped view (by-section,
       by-writer, by-need, Overview, AI Vulnerability) sums/averages — use this for any question

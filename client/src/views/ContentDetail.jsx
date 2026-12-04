@@ -325,6 +325,14 @@ export default function ContentDetail({ wpId, onClose }) {
                         <div style={{ height: 4, background: 'var(--bg-elevated)', borderRadius: 2 }}>
                           <div style={{ height: '100%', width: `${sub}%`, background: 'var(--accent-gold)', opacity: 0.8, borderRadius: 2 }} />
                         </div>
+                        {key === 'engagement' && bd.engagementParts && (
+                          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 3 }}>
+                            Reading time {Math.round(bd.engagementParts.reading)} + {Math.round(bd.engagementParts.lift)} from{' '}
+                            {bd.engagementParts.commenters} commenter{bd.engagementParts.commenters === 1 ? '' : 's'} and{' '}
+                            {bd.engagementParts.reactions} reaction{bd.engagementParts.reactions === 1 ? '' : 's'}
+                            {bd.engagementParts.reading + bd.engagementParts.lift > 100 ? ', capped at 100' : ''}
+                          </div>
+                        )}
                       </div>
                     );
                   })}

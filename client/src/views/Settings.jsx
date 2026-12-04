@@ -15,6 +15,8 @@ const BENCHMARK_LABELS = {
   inmarketShare: { label: 'In-Market Share',    unit: '%', scale: 100 },
   engSeconds:    { label: 'Engagement Seconds', unit: 's' },
   adRpm:         { label: 'Ad Revenue / 1,000', unit: '$' },
+  commenterCount:{ label: 'Commenters',         unit: '' },
+  reactionCount: { label: 'Emoji Reactions',    unit: '' },
 };
 
 function fmtBenchmarkValue(key, value) {
@@ -30,7 +32,8 @@ const WEIGHT_META = {
   score_w_loyal:        { label: "Loyal Readers",          min: 0, max: 100, step: 1, desc: "Total loyal (repeat, 3+ sessions/30 days) readers (raw count). 1,400 readers = full score — set near the best story we've seen, so a full score means genuinely exceptional. More loyal readers = higher score, regardless of total audience size." },
   score_w_inmarket:     { label: "In-Market (DFW) Readers",min: 0, max: 100, step: 1, desc: "Share of audience located in the DFW area — independent of loyalty (rate - quality signal)." },
   score_w_newsletter:   { label: "Newsletter Signups",     min: 0, max: 100, step: 1, desc: "Total newsletter signups (raw count). 5 signups = full score. More signups = higher score." },
-  score_w_engagement:   { label: "Engagement",             min: 0, max: 100, step: 1, desc: "Avg reading time (rate - quality signal, not total time)." },
+  score_w_engagement:   { label: "Engagement",             min: 0, max: 100, step: 1, desc: "Avg reading time (rate - quality signal, not total time), lifted by reader comments and reactions." },
+  score_response_boost: { label: "Comments & Reactions Lift", min: 0, max: 100, step: 5, desc: "Not a weight: the most Engagement points that reader response can add on top of reading time. 5 commenters or 50 emoji reactions (or a mix) earns all of it. It never lowers a score; 0 turns it off." },
   score_w_ad_revenue:   { label: "Ad Revenue",             min: 0, max: 100, step: 1, desc: "Potential ad revenue per 1,000 readers — ad impressions × $10 CPM, not real tracked revenue. Kept small so the score isn’t just pageviews." },
   score_confidence_k:   { label: "Confidence Threshold",   min: 0, max: 1000,step: 25,desc: "Readers needed before an article earns full score. Prevents a 1-signup article from 50 readers beating a 3-signup article from 5,000." },
 };

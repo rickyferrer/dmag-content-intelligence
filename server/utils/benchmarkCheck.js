@@ -12,6 +12,7 @@
 // have skewed an automatic recalibration this session), and every benchmark
 // change so far has needed real judgment a human should stay in the loop for.
 import { BENCHMARK_META, DEFAULT_BENCHMARKS } from './trueValue.js';
+import { responseInputs } from './engagement.js';
 import { setSyncState } from '../db.js';
 
 // A dimension capping more than this share of real content is "too soft" —
@@ -55,13 +56,14 @@ function roundTo(value, step) {
 // can't single-handedly define "excellent").
 function loadDistributions(db) {
   const rows = db.prepare(`
-    SELECT a.ga4_users, a.ga4_subscribe_clicks, a.mf_newsletter_signups,
+    SELECT a.wp_id, a.ga4_users, a.ga4_subscribe_clicks, a.mf_newsletter_signups,
       a.ga4_avg_engagement_time, a.ga4_inmarket_pageviews, a.ga4_loyal_users, a.ga4_ad_revenue
     FROM content c
     JOIN (SELECT wp_id, MAX(snapshot_at) as latest FROM analytics_snapshots GROUP BY wp_id) lx ON c.wp_id = lx.wp_id
     JOIN analytics_snapshots a ON a.wp_id = lx.wp_id AND a.snapshot_at = lx.latest
     WHERE a.ga4_users >= ? AND c.excluded_from_scoring = 0
   `).all(MIN_USERS);
+  const responses = responseInputs(db);
 
   return {
     subCount:      rows.map(r => r.ga4_subscribe_clicks || 0),
@@ -70,6 +72,8 @@ function loadDistributions(db) {
     inmarketShare: rows.map(r => r.ga4_users > 0 ? (r.ga4_inmarket_pageviews || 0) / r.ga4_users : 0),
     engSeconds:    rows.map(r => r.ga4_avg_engagement_time || 0),
     adRpm:         rows.map(r => r.ga4_users > 0 ? (r.ga4_ad_revenue || 0) * 1000 / r.ga4_users : 0),
+    commenterCount: rows.map(r => responses.get(r.wp_id)?.rolling.commenters || 0),
+    reactionCount:  rows.map(r => responses.get(r.wp_id)?.rolling.reactions || 0),
   };
 }
 
@@ -110,7 +114,7 @@ export function runBenchmarkCheck(db, settings) {
       recommended = roundTo(max, meta.round);
     }
 
-    if (direction && recommended !== currentValue) {
+    if (direction && recommended > 0 && recommended !== currentValue) {
       insert.run(nowIso, key, direction, currentValue, recommended, cappingPct * 100, arr.length);
       flagged.push({
         benchmark_key: key,

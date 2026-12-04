@@ -201,8 +201,6 @@ export default function Overview() {
         />
       </div>
 
-      <EngagementPanel filters={filters} />
-
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
         {/* Content by User Need */}
         <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 8, padding: 20 }}>
@@ -237,6 +235,8 @@ export default function Overview() {
           <ScatterPlot data={scatter} />
         </div>
       </div>
+
+      <EngagementPanel filters={filters} />
 
       {trendMetric && (
         <MetricTrendPanel
