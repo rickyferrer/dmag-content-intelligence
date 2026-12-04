@@ -14,9 +14,11 @@ export function previousPeriodRange(dateFrom, dateTo) {
   if (!dateFrom || !dateTo) return null;
   const from = new Date(dateFrom + 'T00:00:00Z');
   const to = new Date(dateTo + 'T00:00:00Z');
-  const durationDays = Math.max(1, Math.round((to.getTime() - from.getTime()) / (24 * 60 * 60 * 1000)));
+  // Days from the first day to the last: 0 for a one-day range, which is
+  // compared with the one day before it.
+  const spanDays = Math.max(0, Math.round((to.getTime() - from.getTime()) / (24 * 60 * 60 * 1000)));
   const fmtDate = (d) => d.toISOString().slice(0, 10);
   const priorTo = new Date(from.getTime() - 24 * 60 * 60 * 1000);
-  const priorFrom = new Date(priorTo.getTime() - durationDays * 24 * 60 * 60 * 1000);
+  const priorFrom = new Date(priorTo.getTime() - spanDays * 24 * 60 * 60 * 1000);
   return { from: fmtDate(priorFrom), to: fmtDate(priorTo) };
 }

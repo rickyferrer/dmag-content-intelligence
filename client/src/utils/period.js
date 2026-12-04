@@ -8,8 +8,8 @@ export function previousPeriodRange(dateFrom, dateTo) {
   const from = new Date(dateFrom + 'T00:00:00Z');
   const to = new Date(dateTo + 'T00:00:00Z');
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return null;
-  const durationDays = Math.max(1, Math.round((to.getTime() - from.getTime()) / DAY_MS));
+  const spanDays = Math.max(0, Math.round((to.getTime() - from.getTime()) / DAY_MS));
   const priorTo = new Date(from.getTime() - DAY_MS);
-  const priorFrom = new Date(priorTo.getTime() - durationDays * DAY_MS);
+  const priorFrom = new Date(priorTo.getTime() - spanDays * DAY_MS);
   return { from: priorFrom.toISOString().slice(0, 10), to: priorTo.toISOString().slice(0, 10) };
 }

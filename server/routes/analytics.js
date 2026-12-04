@@ -356,21 +356,16 @@ router.get('/summary', async (req, res) => {
     let changes = {};
     let previous_period = null;
     if (dateFrom && dateTo) {
-      const from = new Date(dateFrom + 'T00:00:00Z');
-      const to = new Date(dateTo + 'T00:00:00Z');
-      const durationDays = Math.max(1, Math.round((to.getTime() - from.getTime()) / (24 * 60 * 60 * 1000)));
-
       // The comparison window, exposed to the client so the UI can label
       // the % badges with what they're actually being compared against
       // instead of leaving it implicit.
-      const fmtDate = (d) => d.toISOString().slice(0, 10);
-      const priorTo = new Date(from.getTime() - 24 * 60 * 60 * 1000);
-      const priorFrom = new Date(priorTo.getTime() - durationDays * 24 * 60 * 60 * 1000);
-      previous_period = { from: fmtDate(priorFrom), to: fmtDate(priorTo) };
+      previous_period = previousPeriodRange(dateFrom, dateTo);
+      const spanDays = Math.round((new Date(previous_period.to) - new Date(previous_period.from)) / (24 * 60 * 60 * 1000));
 
       // Content-side previous period (avg_true_value, newsletter signups):
-      // same cohort of articles, snapshot from ~N days ago.
-      const asOf = new Date(Date.now() - durationDays * 24 * 60 * 60 * 1000).toISOString();
+      // same cohort of articles, snapshot from ~N days ago — at least one,
+      // so a one-day range isn't compared with the very same snapshot.
+      const asOf = new Date(Date.now() - Math.max(1, spanDays) * 24 * 60 * 60 * 1000).toISOString();
       const contentPrevious = computeContentSummary(db, dateFrom, dateTo, section, type, userNeed, asOf);
       const contentCoverage = contentCurrent.total_content > 0
         ? contentPrevious.matched_count / contentCurrent.total_content
@@ -382,7 +377,7 @@ router.get('/summary', async (req, res) => {
 
       if (useSiteWide) {
         // Traffic-side previous period: a real shifted calendar window.
-        const trafficPrevious = await computeTrafficSummary(db, fmtDate(priorFrom), fmtDate(priorTo));
+        const trafficPrevious = await computeTrafficSummary(db, previous_period.from, previous_period.to);
 
         // Users/loyal users are live GA4 queries — always an exact count for
         // whatever range was requested, no historical-depth gating needed.
@@ -393,7 +388,7 @@ router.get('/summary', async (req, res) => {
 
         // Pageviews/subscribe_clicks/ad_revenue/newsletter still come from the
         // pre-aggregated daily table, so still need the depth check.
-        const expectedDays = durationDays + 1;
+        const expectedDays = spanDays + 1;
         const trafficCoverage = trafficPrevious.day_count / expectedDays;
         if (trafficCoverage >= 0.5) {
           changes.total_subscribe_clicks = pctChange(current.total_subscribe_clicks, trafficPrevious.total_subscribe_clicks);
