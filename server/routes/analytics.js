@@ -9,6 +9,7 @@ import { resolveWindow, getWindowMetrics } from '../utils/rangeMetrics.js';
 import { getIssueSales, getShopifyProducts, getIssueSalesParams, issueSalesScore } from '../utils/issueSales.js';
 import express from 'express';
 import { requireAdmin } from '../auth.js';
+import { attachGroupComments, engagementReport } from '../utils/engagement.js';
 import { importShopifyHistory } from '../sync/shopifyCsv.js';
 
 const router = Router();
@@ -421,6 +422,19 @@ router.get('/summary', async (req, res) => {
   }
 });
 
+// GET /api/analytics/engagement — reader comments (Disqus) for a date range,
+// by the day each comment was posted, plus a longer trend for the chart.
+router.get('/engagement', (req, res) => {
+  try {
+    const { dateFrom, dateTo, section, type, userNeed } = req.query;
+    const grain = ['week', 'month', 'all'].includes(req.query.grain) ? req.query.grain : 'month';
+    res.json(engagementReport(getDb(), { dateFrom, dateTo, section, type, userNeed, grain }));
+  } catch (err) {
+    console.error('[Server] /api/analytics/engagement error:', err.message);
+    res.status(500).json({ error: 'Failed to load engagement', message: err.message });
+  }
+});
+
 // GET /api/analytics/by-need
 router.get('/by-need', async (req, res) => {
   try {
@@ -824,6 +838,16 @@ router.get('/by-section', async (req, res) => {
     if (!topBySection[art.section]) topBySection[art.section] = art;
   }
 
+  // Reader comments (Disqus), with their own change figures: comment history is
+  // complete by date, so it doesn't depend on analytics snapshots.
+  const engagement = attachGroupComments(db, rows, {
+    groupCol: 'c.section', groupKey: 'section',
+    baseWhere: ["c.section IS NOT NULL AND c.section != ''", ...(type ? ['c.content_type = ?'] : [])],
+    baseParams: type ? [type] : [],
+    from: dateFrom, to: dateTo,
+  });
+  rows = engagement.rows;
+
   res.json({
     data: rows.map(r => ({
       ...r,
@@ -832,6 +856,7 @@ router.get('/by-section', async (req, res) => {
     })),
     previous_period,
     previous_metrics_available,
+    engagement: engagement.status,
     metrics_window: win ? { from: win.from, to: win.to } : null,
   });
   } catch (err) {
@@ -896,6 +921,16 @@ router.get('/by-writer', async (req, res) => {
     if (!topByWriter[art.writer]) topByWriter[art.writer] = art;
   }
 
+  // Reader comments (Disqus), with their own change figures: comment history is
+  // complete by date, so it doesn't depend on analytics snapshots.
+  const engagement = attachGroupComments(db, rows, {
+    groupCol: 'c.writer', groupKey: 'writer',
+    baseWhere: ["c.writer IS NOT NULL AND c.writer != ''", ...(type ? ['c.content_type = ?'] : [])],
+    baseParams: type ? [type] : [],
+    from: dateFrom, to: dateTo,
+  });
+  rows = engagement.rows;
+
   res.json({
     data: rows.map(r => ({
       ...r,
@@ -903,6 +938,7 @@ router.get('/by-writer', async (req, res) => {
     })),
     previous_period,
     previous_metrics_available,
+    engagement: engagement.status,
     metrics_window: win ? { from: win.from, to: win.to } : null,
   });
   } catch (err) {

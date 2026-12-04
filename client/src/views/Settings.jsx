@@ -332,7 +332,7 @@ export default function Settings() {
 
         {isAdmin && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {['all', 'content', 'analytics', 'shopify', 'clarity', 'classify', 'newsletters'].map(type => (
+            {['all', 'content', 'analytics', 'disqus', 'shopify', 'clarity', 'classify', 'newsletters'].map(type => (
               <button
                 key={type}
                 onClick={() => handleTriggerSync(type)}

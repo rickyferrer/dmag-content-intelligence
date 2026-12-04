@@ -62,6 +62,7 @@ export const api = {
   getInsightConversation: (id) => apiFetch(`/insights/conversations/${id}`),
   deleteInsightConversation: (id) => apiFetch(`/insights/conversations/${id}`, { method: 'DELETE' }),
   getChannels: (params = {}) => apiFetch('/analytics/channels?' + new URLSearchParams(params)),
+  getEngagement: (params = {}) => apiFetch('/analytics/engagement?' + new URLSearchParams(params)),
   getScatter: (params = {}) => apiFetch('/analytics/scatter?' + new URLSearchParams(params)),
   getTrend: (days = 30) => apiFetch(`/analytics/trend?days=${days}`),
   getOverviewTrend: (metric, params = {}) => apiFetch('/analytics/overview-trend?' + new URLSearchParams({ metric, ...params })),

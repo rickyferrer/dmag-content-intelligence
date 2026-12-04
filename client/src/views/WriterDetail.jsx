@@ -3,6 +3,7 @@ import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer } from 'recha
 import { api } from '../api/index.js';
 import NeedBadge, { NEED_META } from '../components/NeedBadge.jsx';
 import Spinner from '../components/Spinner.jsx';
+import { ChangeBadge } from '../components/KPICard.jsx';
 import { formatDuration } from '../utils/formatDuration.js';
 
 function fmt(n) {
@@ -97,6 +98,13 @@ export default function WriterDetail({ writer, dateFrom, dateTo, onClose }) {
             <StatRow label="Sub Clicks" value={fmt(writer.total_subscribe_clicks)} />
             <StatRow label="Newsletter Signups" value={fmt(writer.total_newsletter_signups)} />
             <StatRow label="Avg Engagement" value={writer.avg_engagement_time ? formatDuration(writer.avg_engagement_time) : '—'} />
+            {writer.comments != null && (
+              <>
+                <StatRow label="Comments" value={<>{fmt(writer.comments)} <ChangeBadge change={writer.changes?.comments} /></>} />
+                <StatRow label="Comments per Article" value={<>{writer.comments_per_article != null ? writer.comments_per_article.toFixed(2) : '—'} <ChangeBadge change={writer.changes?.comments_per_article} /></>} />
+                <StatRow label="Commenters" value={fmt(writer.commenters)} />
+              </>
+            )}
           </div>
         </div>
 
@@ -151,6 +159,11 @@ export default function WriterDetail({ writer, dateFrom, dateTo, onClose }) {
                     <span style={{ fontSize: 11, color: 'var(--accent-gold)', fontFamily: 'var(--font-mono)' }}>
                       LTV {a.lifetime_value != null ? Math.round(a.lifetime_value) : '—'}
                     </span>
+                    {a.comments > 0 && (
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                        {a.comments} comment{a.comments === 1 ? '' : 's'}
+                      </span>
+                    )}
                   </div>
                 </a>
               ))}

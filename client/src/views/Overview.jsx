@@ -7,6 +7,7 @@ import { api } from '../api/index.js';
 import KPICard from '../components/KPICard.jsx';
 import MetricTrendPanel from '../components/MetricTrendPanel.jsx';
 import ScatterPlot from '../components/ScatterPlot.jsx';
+import EngagementPanel from '../components/EngagementPanel.jsx';
 import { NEED_META } from '../components/NeedBadge.jsx';
 import { readableInk } from '../constants/palette.js';
 import DatePresets, { resolveDates, DEFAULT_PRESET } from '../components/DatePresets.jsx';
@@ -199,6 +200,8 @@ export default function Overview() {
           sub="Potential value — ad impressions × $10 CPM, not real revenue"
         />
       </div>
+
+      <EngagementPanel filters={filters} />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
         {/* Content by User Need */}

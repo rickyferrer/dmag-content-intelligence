@@ -7,6 +7,7 @@ import { getClarityForArticle } from '../sync/clarity.js';
 import { getValueBreakdown, shapeForLifetime } from '../utils/trueValue.js';
 import { pctChange, previousPeriodRange } from '../utils/period.js';
 import { resolveWindow, getWindowMetrics, applyWindow, dbWindowMetrics, applyDbWindow } from '../utils/rangeMetrics.js';
+import { engagementStatus, comparisonRanges, groupComments, articleEngagement } from '../utils/engagement.js';
 
 // The four real publications (see PUB_DISPLAY/PUB_LABELS duplicated the same
 // way across client/src/views/{ContentTable,Publications,PublicationDetail}.jsx)
@@ -140,6 +141,7 @@ router.get('/', async (req, res) => {
     writer: 'c.writer',
     video_minutes: 'vm.minutes_total',
     video_min_per_pv: VIDEO_MIN_PER_PV_EXPR,
+    comments: 'dq.comments',
   };
   const sortCol = validSorts[sortBy] || 'c.published_at';
   const sortDir = order === 'asc' ? 'ASC' : 'DESC';
@@ -167,8 +169,17 @@ router.get('/', async (req, res) => {
   const sortInJs = (!!win && !!WINDOW_SORT[sortBy])
     || (dbOnly && (sortBy === 'subscribe_clicks' || sortBy === 'newsletter'));
 
+  // Reader comments posted in the selected range (all of them for "All time").
+  // Null rather than 0 until Disqus has been synced.
+  const engagement = engagementStatus(db);
+  const commentParams = [];
+  const commentWhere = [];
+  if (req.query.dateFrom) { commentWhere.push('d.date >= ?'); commentParams.push(req.query.dateFrom); }
+  if (req.query.dateTo) { commentWhere.push('d.date <= ?'); commentParams.push(req.query.dateTo); }
+
   let rows = db.prepare(`
     SELECT
+      ${engagement.has_data ? 'COALESCE(dq.comments, 0)' : 'NULL'} AS comments,
       c.wp_id, c.slug, c.url, c.title, c.content_type, c.author, c.writer,
       c.published_at, c.section, c.user_need, c.user_need_secondary,
       c.user_need_confidence, c.user_need_rationale, c.subscription_required,
@@ -219,11 +230,17 @@ router.get('/', async (req, res) => {
       FROM video_minutes_daily
       GROUP BY stream_video_id
     ) vm ON vm.stream_video_id = c.stream_video_id
+    LEFT JOIN (
+      SELECT t.wp_id, COUNT(*) AS comments
+      FROM disqus_comments d JOIN disqus_threads t ON t.thread_id = d.thread_id
+      ${commentWhere.length ? 'WHERE ' + commentWhere.join(' AND ') : ''}
+      GROUP BY t.wp_id
+    ) dq ON dq.wp_id = c.wp_id
     ${device ? `LEFT JOIN content_device_metrics d ON d.wp_id = c.wp_id AND d.device = '${device}'` : ''}
     ${whereClause}
-    ORDER BY ${sortCol} ${sortDir}
+    ORDER BY ${sortCol === 'dq.comments' ? 'COALESCE(dq.comments, 0)' : sortCol} ${sortDir}
     ${sortInJs ? '' : 'LIMIT ? OFFSET ?'}
-  `).all(...params, ...(sortInJs ? [] : [limitNum, offset]));
+  `).all(...commentParams, ...params, ...(sortInJs ? [] : [limitNum, offset]));
 
   if (dbOnly) {
     const to = req.query.dateTo || new Date().toISOString().slice(0, 10);
@@ -269,6 +286,7 @@ router.get('/', async (req, res) => {
     pagination: { page: pageNum, limit: limitNum, total, pages: Math.ceil(total / limitNum) },
     metrics_window: win && !win.failed ? { from: win.from, to: win.to } : null,
     db_window: dbOnly ? { from: req.query.dateFrom, to: req.query.dateTo || null } : null,
+    engagement: { ...engagement, partial_range: !!engagement.covered_from && (!req.query.dateFrom || req.query.dateFrom < engagement.covered_from) },
   });
   } catch (err) {
     console.error('[Server] /api/content error:', err.message);
@@ -332,7 +350,22 @@ router.get('/summary', (req, res) => {
     };
   }
 
-  res.json({ ...current, changes, previous, previous_period });
+  // Comments posted in the range on the filtered articles, compared with the
+  // previous period's articles over the previous period.
+  let comments = null;
+  let comments_change = null;
+  const engagement = engagementStatus(db);
+  if (engagement.has_data) {
+    const count = (range) => {
+      const q = buildContentWhere(req.query, range);
+      return groupComments(db, "'all'", q.where.length ? q.where.join(' AND ') : '1 = 1', q.params, range.from, range.to).get('all')?.comments || 0;
+    };
+    comments = count({ from: dateFrom, to: dateTo });
+    const ranges = comparisonRanges(dateFrom, dateTo, engagement);
+    if (ranges) comments_change = pctChange(count(ranges.current), count(ranges.previous));
+  }
+
+  res.json({ ...current, changes, previous, previous_period, comments, comments_change });
 });
 
 // GET /api/content/types
@@ -528,7 +561,9 @@ router.get('/:id', (req, res) => {
     ORDER BY week_start ASC
   `).all(wpId);
 
-  res.json({ ...item, history, sources, categories, voices, trueValueBreakdown: breakdown, lifetimeValueBreakdown: lifetimeBreakdown, lifetimeMetrics, newsletterHistory, clarity });
+  const engagement = articleEngagement(db, wpId);
+
+  res.json({ ...item, history, sources, categories, voices, trueValueBreakdown: breakdown, lifetimeValueBreakdown: lifetimeBreakdown, lifetimeMetrics, newsletterHistory, clarity, engagement });
 });
 
 // PUT /api/content/:id/publication — manually assign (or clear) which

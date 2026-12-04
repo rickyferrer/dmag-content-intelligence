@@ -438,6 +438,57 @@ function initSchema() {
       snapshot_at         TEXT,
       PRIMARY KEY (wp_id, device)
     );
+
+    -- Disqus comment threads and comments (see sync/disqus.js). A thread is one
+    -- article page's comment section; wp_id is NULL until it matches content.
+    -- No comment text or commenter details are stored: author_key is a one-way
+    -- hash, kept only to count distinct commenters.
+    CREATE TABLE IF NOT EXISTS disqus_threads (
+      thread_id     TEXT PRIMARY KEY,
+      wp_id         INTEGER,
+      link          TEXT,
+      identifiers   TEXT,
+      created_at    TEXT,
+      comment_count INTEGER DEFAULT 0,
+      likes         INTEGER DEFAULT 0,
+      dislikes      INTEGER DEFAULT 0,
+      checked_at    TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_disqus_threads_wp ON disqus_threads(wp_id);
+
+    -- created_at is UTC; date is the Central-time calendar day.
+    CREATE TABLE IF NOT EXISTS disqus_comments (
+      comment_id   TEXT PRIMARY KEY,
+      thread_id    TEXT NOT NULL,
+      parent_id    TEXT,
+      author_key   TEXT,
+      is_anonymous INTEGER DEFAULT 0,
+      created_at   TEXT,
+      date         TEXT,
+      likes        INTEGER DEFAULT 0,
+      dislikes     INTEGER DEFAULT 0,
+      seen_at      TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_disqus_comments_thread ON disqus_comments(thread_id, date);
+    CREATE INDEX IF NOT EXISTS idx_disqus_comments_date ON disqus_comments(date);
+    CREATE INDEX IF NOT EXISTS idx_disqus_comments_created ON disqus_comments(created_at);
+
+    -- Thread likes/dislikes carry no timestamps, so these snapshots (a row for
+    -- each day the numbers changed) are the only history they'll ever have.
+    CREATE TABLE IF NOT EXISTS disqus_thread_daily (
+      thread_id     TEXT NOT NULL,
+      date          TEXT NOT NULL,
+      comment_count INTEGER DEFAULT 0,
+      likes         INTEGER DEFAULT 0,
+      dislikes      INTEGER DEFAULT 0,
+      PRIMARY KEY (thread_id, date)
+    );
+
+    -- When each article's thread was last looked up, to rotate through older ones.
+    CREATE TABLE IF NOT EXISTS disqus_content_checks (
+      wp_id      INTEGER PRIMARY KEY,
+      checked_at TEXT
+    );
   `);
 
   // Schema migrations — safe to run on every startup

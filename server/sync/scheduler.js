@@ -21,6 +21,7 @@ import { syncGSC, syncGSCTrend } from './gsc.js';
 import { clarityConfigured, syncClarity } from './clarity.js';
 import { hubspotConfigured, syncHubspotNewsletters } from './hubspot.js';
 import { fetchEmailTrafficLastWeek } from './marfeel.js';
+import { disqusConfigured, syncDisqus } from './disqus.js';
 import { centralDate } from './newsletterDaily.js';
 
 let syncRunning = false;
@@ -136,6 +137,31 @@ export async function runStreamSync() {
   } catch (err) {
     console.error('[Scheduler] Cloudflare Stream sync error:', err.message);
     setSyncState('last_cloudflare_sync_status', JSON.stringify({ error: err.message, at: new Date().toISOString() }));
+  }
+}
+
+// Disqus comments and thread counts. Runs after the content sync so new
+// articles are there to match. Skipped quietly without a Disqus key.
+let disqusRunning = false;
+export async function runDisqusSync() {
+  if (!disqusConfigured()) {
+    console.log('[Scheduler] Disqus not configured (DISQUS_API_SECRET or DISQUS_API_KEY) — skipping');
+    return;
+  }
+  if (disqusRunning) {
+    console.log('[Scheduler] Disqus sync already running — skipping');
+    return;
+  }
+  disqusRunning = true;
+  try {
+    const result = await syncDisqus();
+    setSyncState('last_disqus_sync_status', JSON.stringify({ ...result, at: new Date().toISOString() }));
+    console.log(`[Scheduler] Disqus: ${result.new_or_updated + result.backfilled} comments read, ${result.requests} requests, history ${result.history}`);
+  } catch (err) {
+    console.error('[Scheduler] Disqus sync error:', err.message);
+    setSyncState('last_disqus_sync_status', JSON.stringify({ error: err.message, at: new Date().toISOString() }));
+  } finally {
+    disqusRunning = false;
   }
 }
 
@@ -811,6 +837,7 @@ export function initScheduler() {
     console.log('[Scheduler] Triggering daily full sync (content → analytics → classification)');
     await runContentSync();
     await runStreamSync();
+    await runDisqusSync();
     await runAnalyticsSync();
     await runClaritySync();
     await runShopifySync();

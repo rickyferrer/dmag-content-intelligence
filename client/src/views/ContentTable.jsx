@@ -6,7 +6,7 @@ import DatePresets, { resolveDates, DEFAULT_PRESET } from '../components/DatePre
 import SearchableSelect from '../components/SearchableSelect.jsx';
 import { ChangeBadge } from '../components/KPICard.jsx';
 import { useComparisons } from '../context/ComparisonContext.jsx';
-import { SUBSCRIBE_CLICKS_NOTE, NEWSLETTER_NOTE } from '../constants/dataReliability.js';
+import { SUBSCRIBE_CLICKS_NOTE, NEWSLETTER_NOTE, COMMENTS_NOTE } from '../constants/dataReliability.js';
 import Spinner from '../components/Spinner.jsx';
 import { formatDuration } from '../utils/formatDuration.js';
 
@@ -26,6 +26,7 @@ const COLUMNS = [
   { label: 'Sub Clicks',    key: 'subscribe_clicks', info: SUBSCRIBE_CLICKS_NOTE },
   { label: 'Newsletter',    key: 'newsletter', info: NEWSLETTER_NOTE },
   { label: 'Eng. Time',     key: 'engagement' },
+  { label: 'Comments',      key: 'comments', info: COMMENTS_NOTE },
 ];
 
 // Only meaningful for video posts (Cloudflare Stream), so it's added to the
@@ -86,6 +87,7 @@ export default function ContentTable({ onSelect }) {
   });
   const [searchInput, setSearchInput] = useState('');
   const [metricsWindow, setMetricsWindow] = useState(null); // {from,to} when the columns cover the selected range
+  const [engagement, setEngagement] = useState(null); // how far the synced Disqus comments reach
 
   const filterRef = useRef(filters);
   filterRef.current = filters;
@@ -104,6 +106,7 @@ export default function ContentTable({ onSelect }) {
         setRows(res.data);
         setPagination(res.pagination);
         setMetricsWindow(res.metrics_window || null);
+        setEngagement(res.engagement || null);
       })
       .catch(console.error)
       .finally(() => {
@@ -369,6 +372,14 @@ export default function ContentTable({ onSelect }) {
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 14, color: 'var(--text-primary)' }}>{summary.avg_lifetime_value.toFixed(1)}</span>
             <ChangeBadge change={summary.changes?.avg_lifetime_value} />
           </div>
+          {summary.comments != null && (
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}
+              title="Comments posted in the selected date range on the articles published in it (every comment on All time). Overview's total also counts comments on older articles.">
+              <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Comments</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 14, color: 'var(--text-primary)' }}>{summary.comments.toLocaleString()}</span>
+              <ChangeBadge change={summary.comments_change} />
+            </div>
+          )}
           {showComparisons && summary.previous_period && (
             <div style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-muted)' }}>
               vs. previous period: <strong style={{ color: 'var(--text-secondary)' }}>{summary.previous_period.from}</strong> to{' '}
@@ -383,6 +394,12 @@ export default function ContentTable({ onSelect }) {
           ? <>Users, Loyal Users, In-Market %, Sub Clicks, Newsletter and Eng. Time cover <strong style={{ color: 'var(--text-secondary)' }}>{metricsWindow.from}</strong> to <strong style={{ color: 'var(--text-secondary)' }}>{metricsWindow.to}</strong>, matching the date range. Lifetime Value stays whole-life.</>
           : <>Users, Loyal Users, In-Market % and Eng. Time cover the last 30 days; Sub Clicks and Newsletter follow the date range. Lifetime Value stays whole-life.</>}
       </div>
+
+      {engagement?.has_data && engagement.partial_range && engagement.covered_from && (
+        <div style={{ marginBottom: 12, fontSize: 12, color: 'var(--text-muted)' }}>
+          Comments are synced from {engagement.covered_from}; earlier ones aren't counted.
+        </div>
+      )}
 
       {filters.device && (
         <div style={{ marginBottom: 12, fontSize: 12, color: 'var(--text-muted)' }}>
@@ -469,6 +486,9 @@ export default function ContentTable({ onSelect }) {
                 </td>
                 <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
                   {formatDuration(row.ga4_avg_engagement_time)}
+                </td>
+                <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                  {fmt(row.comments)}
                 </td>
                 {showVideoColumn && (
                   <>

@@ -4,7 +4,7 @@ import RangeNote from '../components/RangeNote.jsx';
 import DatePresets, { resolveDates, DEFAULT_PRESET } from '../components/DatePresets.jsx';
 import { ChangeBadge } from '../components/KPICard.jsx';
 import { useComparisons } from '../context/ComparisonContext.jsx';
-import { SUBSCRIBE_CLICKS_NOTE, NEWSLETTER_NOTE } from '../constants/dataReliability.js';
+import { SUBSCRIBE_CLICKS_NOTE, NEWSLETTER_NOTE, COMMENTS_COHORT_NOTE } from '../constants/dataReliability.js';
 import Spinner from '../components/Spinner.jsx';
 import { formatDuration } from '../utils/formatDuration.js';
 
@@ -27,6 +27,8 @@ const COLS = [
   { key: 'total_subscribe_clicks',   label: 'Sub Clicks', info: SUBSCRIBE_CLICKS_NOTE },
   { key: 'total_newsletter_signups', label: 'Newsletter', info: NEWSLETTER_NOTE },
   { key: 'avg_engagement_time',      label: 'Avg Eng. Time' },
+  { key: 'comments',                 label: 'Comments', info: COMMENTS_COHORT_NOTE },
+  { key: 'comments_per_article',     label: 'Comments / Article', info: COMMENTS_COHORT_NOTE },
   { key: 'top_article',              label: 'Top Article', sortable: false },
 ];
 
@@ -118,7 +120,7 @@ export default function Writers({ onSelect }) {
           to the previous period: <strong style={{ color: 'var(--text-secondary)' }}>{previousPeriod.from}</strong> to{' '}
           <strong style={{ color: 'var(--text-secondary)' }}>{previousPeriod.to}</strong>
           {previousMetricsAvailable === false && (
-            <> — only article counts are compared: metrics are rolling 30-day figures, and snapshots from that far back aren't kept (or the range starts before Jan 1, 2026), so there's nothing valid to compare them against.</>
+            <> — only article counts and comments are compared: metrics are rolling 30-day figures, and snapshots from that far back aren't kept (or the range starts before Jan 1, 2026), so there's nothing valid to compare them against.</>
           )}
         </div>
       )}
@@ -227,6 +229,18 @@ export default function Writers({ onSelect }) {
                       <ChangeBadge change={row.changes?.avg_engagement_time} />
                     </div>
                   </td>
+                  <td style={{ padding: '10px 12px', fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-secondary)', textAlign: 'right' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
+                      {fmt(row.comments)}
+                      <ChangeBadge change={row.changes?.comments} />
+                    </div>
+                  </td>
+                  <td style={{ padding: '10px 12px', fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-secondary)', textAlign: 'right' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
+                      {row.comments_per_article != null ? row.comments_per_article.toFixed(2) : '—'}
+                      <ChangeBadge change={row.changes?.comments_per_article} />
+                    </div>
+                  </td>
                   <td style={{ padding: '10px 12px', maxWidth: 260 }}>
                     {row.top_article ? (
                       <div>
@@ -245,7 +259,7 @@ export default function Writers({ onSelect }) {
               ))}
               {data.length === 0 && (
                 <tr>
-                  <td colSpan={12} style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <td colSpan={14} style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
                     No writer data found
                   </td>
                 </tr>

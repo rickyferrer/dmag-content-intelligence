@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getSyncStatus, runNewsletterSync, runContentSync, runStreamSync, runShopifySync, runClaritySync, runCompetitorSync, runAnalyticsSync, runClassification, runCategoryClassification, runVoiceClassification } from '../sync/scheduler.js';
+import { getSyncStatus, runNewsletterSync, runContentSync, runStreamSync, runShopifySync, runClaritySync, runCompetitorSync, runAnalyticsSync, runDisqusSync, runClassification, runCategoryClassification, runVoiceClassification } from '../sync/scheduler.js';
 import { logAudit } from '../db.js';
 import { requireAdmin } from '../auth.js';
 
@@ -32,6 +32,9 @@ router.post('/trigger', requireAdmin, async (req, res) => {
     }
     if (type === 'shopify' || type === 'all') {
       await runShopifySync().catch(err => console.error('[Sync API] Shopify sync error:', err.message));
+    }
+    if (type === 'disqus' || type === 'all') {
+      await runDisqusSync().catch(err => console.error('[Sync API] Disqus sync error:', err.message));
     }
     // 'clarity' forces a run (bypasses the 6h guard); 'all' respects it, so a
     // manual "sync everything" doesn't spend one of Clarity's ~10 daily calls.

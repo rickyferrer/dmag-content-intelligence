@@ -20,3 +20,6 @@ export const SUBSCRIBE_CLICKS_NOTE =
 // each day saved as the daily sync completes it (see sync/newsletterDaily.js).
 export const NEWSLETTER_NOTE =
   'Live signups from the last ~30 days, plus saved history back to Jan 1, 2026 (Marfeel report API and export, then each day saved as it completes from Oct 2, 2026).';
+
+export const COMMENTS_NOTE = 'Disqus comments and replies posted in the selected date range (all of them on All time). Counted by the day each was posted.';
+export const COMMENTS_COHORT_NOTE = 'Disqus comments posted in the selected range on the articles published in that range. The badge compares the previous period’s articles over the previous period.';

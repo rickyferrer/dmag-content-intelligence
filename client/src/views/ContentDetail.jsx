@@ -3,6 +3,7 @@ import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, R
 import { api } from '../api/index.js';
 import NeedBadge from '../components/NeedBadge.jsx';
 import Spinner from '../components/Spinner.jsx';
+import ArticleComments from '../components/ArticleComments.jsx';
 import SearchableSelect from '../components/SearchableSelect.jsx';
 import { formatDuration } from '../utils/formatDuration.js';
 import { isLowConfidence } from '../constants/needConfidence.js';
@@ -376,6 +377,8 @@ export default function ContentDetail({ wpId, onClose }) {
               <StatRow label="Scroll Depth" value={item.mf_scroll_depth != null ? item.mf_scroll_depth.toFixed(0) + '%' : '—'} />
             </div>
           </div>
+
+          {item.engagement && <ArticleComments data={item.engagement} publishedAt={item.published_at} />}
 
           {/* Reader behavior — Microsoft Clarity (sampled; builds up from the day the sync was turned on) */}
           {item.clarity && (() => {
