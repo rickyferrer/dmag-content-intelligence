@@ -403,7 +403,7 @@ async function syncReactions(db, client, store, now, result) {
   const freshSince = new Date(now.getTime() - REACTION_FRESH_DAYS * dayMs).toISOString().slice(0, 10);
   const staleBefore = new Date(now.getTime() - REACTION_REREAD_HOURS * 60 * 60 * 1000).toISOString();
   const threads = db.prepare(`
-    SELECT t.thread_id, c.published_at
+    SELECT t.thread_id, t.created_at, c.published_at
     FROM disqus_threads t
     JOIN content c ON c.wp_id = t.wp_id
     LEFT JOIN disqus_reaction_checks k ON k.thread_id = t.thread_id
@@ -423,7 +423,11 @@ async function syncReactions(db, client, store, now, result) {
       if (err.code !== 2) throw err;
     }
     if (!getSyncState('disqus_reactions_since')) setSyncState('disqus_reactions_since', since);
-    result.new_reactions += store.saveReactions(t.thread_id, reactions, now, (t.published_at || '').slice(0, 10) >= since);
+    // A first reading counts in full only when both the article and its thread are
+    // newer than tracking. Re-dated guide pages keep an old thread and its old votes.
+    const allNew = (t.published_at || '').slice(0, 10) >= since
+      && !!t.created_at && centralDay(new Date(t.created_at)) >= since;
+    result.new_reactions += store.saveReactions(t.thread_id, reactions, now, allNew);
     result.reaction_threads++;
   }
 }
