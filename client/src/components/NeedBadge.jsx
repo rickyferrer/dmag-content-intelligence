@@ -77,8 +77,9 @@ export default function NeedBadge({ need, size = 'sm', confidence }) {
   if (!need) return <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>—</span>;
 
   const meta = NEED_META[need] || { label: need, color: '#888' };
-  const fontSize = size === 'lg' ? 13 : 11;
-  const padding = size === 'lg' ? '4px 10px' : '2px 7px';
+  // 'xs' is for dense tables.
+  const fontSize = size === 'lg' ? 13 : size === 'xs' ? 10 : 11;
+  const padding = size === 'lg' ? '4px 10px' : size === 'xs' ? '1px 6px' : '2px 7px';
 
   const badge = (
     <span style={{

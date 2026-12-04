@@ -57,14 +57,19 @@ function fmt(n) {
 
 function SortArrow({ col, sortBy, order }) {
   if (sortBy !== col) {
-    return <span style={{ opacity: 0.25, marginLeft: 4, fontSize: 10 }}>↕</span>;
+    return <span style={{ opacity: 0.25, marginLeft: 2, fontSize: 9 }}>↕</span>;
   }
-  return <span style={{ marginLeft: 4, fontSize: 10, color: 'var(--accent-gold)' }}>
+  return <span style={{ marginLeft: 2, fontSize: 9, color: 'var(--accent-gold)' }}>
     {order === 'desc' ? '↓' : '↑'}
   </span>;
 }
 
 const { from: initFrom, to: initTo } = resolveDates(DEFAULT_PRESET);
+
+// Deliberately dense: all the columns should fit a laptop screen.
+const CELL = { padding: '7px 6px' };
+const TEXT_CELL = { ...CELL, fontSize: 10.5, color: 'var(--text-secondary)' };
+const NUM_CELL = { ...CELL, fontSize: 11, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' };
 
 // Keep in sync with ARCHIVE_MIN_USERS in server/routes/content.js.
 const ARCHIVE_MIN_USERS = 500;
@@ -180,14 +185,15 @@ export default function ContentTable({ onSelect }) {
   };
 
   const thStyle = (colKey) => ({
-    padding: '10px 12px',
-    textAlign: colKey === 'title' ? 'left' : 'left',
-    fontSize: 11,
+    padding: '8px 6px',
+    textAlign: 'left',
+    verticalAlign: 'bottom',
+    fontSize: 10,
     fontWeight: 600,
+    lineHeight: 1.3,
     color: filters.sortBy === colKey ? 'var(--accent-gold)' : 'var(--text-muted)',
     textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    whiteSpace: 'nowrap',
+    letterSpacing: '0.02em',
     cursor: 'pointer',
     userSelect: 'none',
     transition: 'color 0.1s',
@@ -423,8 +429,9 @@ export default function ContentTable({ onSelect }) {
         </div>
       )}
 
-      {/* Table */}
-      <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+      {/* Table — scrolls sideways on a narrow window (or with a detail panel
+          open) instead of cutting off the right-hand columns. */}
+      <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 8, overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ borderBottom: '2px solid var(--border)', background: 'var(--bg-elevated)' }}>
@@ -454,66 +461,66 @@ export default function ContentTable({ onSelect }) {
                 onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-hover)'}
                 onMouseLeave={e => e.currentTarget.style.background = ''}
               >
-                <td style={{ padding: '9px 12px', maxWidth: 300 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <td style={{ ...CELL, paddingLeft: 10, maxWidth: 230 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                     {row.cover_image_url ? (
                       <img src={row.cover_image_url} alt=""
-                        style={{ width: 32, height: 32, objectFit: 'cover', borderRadius: 4, flexShrink: 0, border: '1px solid var(--border)' }}
+                        style={{ width: 26, height: 26, objectFit: 'cover', borderRadius: 4, flexShrink: 0, border: '1px solid var(--border)' }}
                       />
                     ) : (
-                      <div style={{ width: 32, height: 32, borderRadius: 4, background: 'var(--bg-elevated)', flexShrink: 0, border: '1px solid var(--border)' }} />
+                      <div style={{ width: 26, height: 26, borderRadius: 4, background: 'var(--bg-elevated)', flexShrink: 0, border: '1px solid var(--border)' }} />
                     )}
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 13, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <div title={row.title} style={{ fontSize: 11.5, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {row.title}
                       </div>
-                      {(row.writer || row.author) && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{row.writer || row.author}</div>}
+                      {(row.writer || row.author) && <div style={{ fontSize: 10, color: 'var(--text-muted)', lineHeight: 1.35 }}>{row.writer || row.author}</div>}
                     </div>
                   </div>
                 </td>
-                <td style={{ padding: '9px 12px', fontSize: 11, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{row.content_type}</td>
-                <td style={{ padding: '9px 12px', fontSize: 11, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{row.section || '—'}</td>
-                <td style={{ padding: '9px 12px', fontSize: 11, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                <td style={{ ...TEXT_CELL, whiteSpace: 'nowrap' }}>{row.content_type}</td>
+                <td style={TEXT_CELL}>{row.section || '—'}</td>
+                <td style={{ ...TEXT_CELL, fontSize: 10, fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' }}>
                   {row.published_at ? row.published_at.slice(0, 10) : '—'}
                 </td>
-                <td style={{ padding: '9px 12px' }}>
-                  <NeedBadge need={row.user_need} confidence={row.user_need_confidence} />
+                <td style={CELL}>
+                  <NeedBadge size="xs" need={row.user_need} confidence={row.user_need_confidence} />
                 </td>
-                <td style={{ padding: '9px 12px', minWidth: 120 }}>
+                <td style={{ ...CELL, minWidth: 84 }}>
                   <TrueValueBar value={row.lifetime_value} max={100} />
                 </td>
-                <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-primary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                <td style={{ ...NUM_CELL, color: 'var(--text-primary)' }}>
                   {fmt(row.ga4_users)}
                 </td>
-                <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                <td style={NUM_CELL}>
                   {fmt(row.ga4_loyal_users)}
                 </td>
-                <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                <td style={NUM_CELL}>
                   {row.ga4_users > 0 && (row.ga4_inmarket_users ?? row.ga4_inmarket_pageviews) != null
                     ? Math.min(100, Math.round((row.ga4_inmarket_users ?? row.ga4_inmarket_pageviews) / row.ga4_users * 100)) + '%'
                     : '—'}
                 </td>
-                <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                <td style={NUM_CELL}>
                   {fmt(row.subscribe_clicks_total)}
                 </td>
-                <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                <td style={NUM_CELL}>
                   {fmt(row.newsletter_signups_total)}
                 </td>
-                <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                <td style={NUM_CELL}>
                   {formatDuration(row.ga4_avg_engagement_time)}
                 </td>
-                <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                <td style={NUM_CELL}>
                   {fmt(row.comments)}
                 </td>
-                <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                <td style={NUM_CELL}>
                   {fmt(row.reactions)}
                 </td>
                 {showVideoColumn && (
                   <>
-                    <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    <td style={NUM_CELL}>
                       {fmt(row.video_minutes_total)}
                     </td>
-                    <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    <td style={NUM_CELL}>
                       {row.video_min_per_pageview != null ? row.video_min_per_pageview.toFixed(2) : '—'}
                     </td>
                   </>
