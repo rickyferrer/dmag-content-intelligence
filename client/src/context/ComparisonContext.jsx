@@ -3,7 +3,8 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 // Global, persisted on/off switch for the period-over-period "+/-%" badges
 // and "vs. previous period" captions shown on Overview, Content, Sections,
 // Writers, and Sources. One flag for the whole app (not per-tab) so a
-// user's preference doesn't reset every time they switch views.
+// user's preference doesn't reset every time they switch views. The switch
+// for it lives in those tabs' date range selector (components/DatePresets.jsx).
 const STORAGE_KEY = 'dmag_show_comparisons';
 
 const ComparisonContext = createContext(undefined);

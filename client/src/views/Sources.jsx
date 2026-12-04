@@ -177,7 +177,7 @@ export default function Sources() {
 
   // See /api/analytics/channels' comment: `to` picks which snapshot the
   // CURRENT figures reflect (today/unset just means the true latest), and
-  // `from` — only used when the Comparisons toggle is on — picks the prior
+  // `from` — only used when comparisons are on — picks the prior
   // snapshot the +/-% badges diff against. Neither restricts which content
   // counts by publish date.
   const load = ({ from, to, type }) => {
@@ -295,6 +295,7 @@ export default function Sources() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 12, color: 'var(--text-muted)' }} title="Sums real daily traffic in this range — not limited to articles published in it.">Date range:</span>
         <DatePresets
+          compare={result?.range_mode === 'snapshot' ? 'snapshot' : 'period'}
           value={filters.preset}
           from={filters.from}
           to={filters.to}

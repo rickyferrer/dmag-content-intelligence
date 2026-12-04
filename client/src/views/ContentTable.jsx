@@ -286,6 +286,7 @@ export default function ContentTable({ onSelect }) {
         )}
 
         <DatePresets
+          compare="period"
           value={filters.datePreset}
           from={filters.dateFrom}
           to={filters.dateTo}

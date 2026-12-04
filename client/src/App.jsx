@@ -16,7 +16,6 @@ import CoverageGaps from './views/CoverageGaps.jsx';
 import Settings from './views/Settings.jsx';
 import Newsletters from './views/Newsletters.jsx';
 import { ComparisonProvider } from './context/ComparisonContext.jsx';
-import ComparisonToggle from './components/ComparisonToggle.jsx';
 import Login from './views/Login.jsx';
 import AccountMenu from './components/AccountMenu.jsx';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
@@ -165,7 +164,6 @@ function Dashboard() {
         </nav>
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 20 }}>
-          <ComparisonToggle />
           <AccountMenu />
         </div>
       </header>

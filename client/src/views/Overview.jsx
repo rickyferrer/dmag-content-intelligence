@@ -95,6 +95,7 @@ export default function Overview() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Published:</span>
         <DatePresets
+          compare="period"
           value={filters.preset}
           from={filters.from}
           to={filters.to}
