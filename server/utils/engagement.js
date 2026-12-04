@@ -1,6 +1,9 @@
-// Reader-comment figures from the synced Disqus tables (see sync/disqus.js).
+// Reader-engagement figures from the synced Disqus tables (see sync/disqus.js).
 // Comments are counted by the day they were POSTED (Central time), so any date
 // range can be measured exactly, back to where the backfill has reached.
+// Emoji reactions carry no vote dates, so they come two ways: current votes
+// (all time) on a set of articles, and "new" ones seen between readings since
+// tracking began.
 
 import { getSyncState } from '../db.js';
 import { disqusConfigured, centralDay, parseDisqusTime } from '../sync/disqus.js';
@@ -29,7 +32,20 @@ export function engagementStatus(db) {
     synced_day: syncedAt ? centralDay(new Date(syncedAt)) : null,
     covered_from: coveredFrom,
     history_complete: complete,
+    reactions: reactionStatus(db),
   };
+}
+
+// Reactions are read one article thread at a time, so early on only some of the
+// threads have been read.
+function reactionStatus(db) {
+  const since = getSyncState('disqus_reactions_since') || null;
+  const n = db.prepare(`
+    SELECT COUNT(*) AS threads, COUNT(k.thread_id) AS threads_read
+    FROM disqus_threads t JOIN content c ON c.wp_id = t.wp_id
+    LEFT JOIN disqus_reaction_checks k ON k.thread_id = t.thread_id
+  `).get();
+  return { has_data: !!since, tracked_since: since, ...n };
 }
 
 // The range to compare and the equal-length range before it. The sync runs
@@ -71,9 +87,24 @@ export function groupComments(db, groupCol, contentWhere, contentParams, from, t
   return new Map(rows.map(r => [r.g, r]));
 }
 
-// Adds comment columns to Sections/Writers rows. Like the traffic columns, they
-// describe the articles published in the range, measured over that range; the
-// comparison is the previous period's articles over the previous period.
+// Current reaction votes, grouped over a set of content rows (same SQL rules).
+export function groupReactions(db, groupCol, contentWhere, contentParams) {
+  const rows = db.prepare(`
+    SELECT ${groupCol} AS g, SUM(r.votes) AS reactions
+    FROM content c
+    JOIN disqus_threads t ON t.wp_id = c.wp_id
+    JOIN disqus_reactions r ON r.thread_id = t.thread_id
+    WHERE ${contentWhere}
+    GROUP BY ${groupCol}
+  `).all(...contentParams);
+  return new Map(rows.map(r => [r.g, r.reactions]));
+}
+
+// Adds comment and reaction columns to Sections/Writers rows. Like the traffic
+// columns, they describe the articles published in the range. Comments are
+// measured over that range and compared with the previous period's articles
+// over the previous period. Reactions are all-time votes with no comparison:
+// older articles have simply had longer to collect them.
 export function attachGroupComments(db, rows, { groupCol, groupKey, baseWhere, baseParams, from, to }) {
   const status = engagementStatus(db);
   if (!status.has_data) return { rows, status };
@@ -101,6 +132,10 @@ export function attachGroupComments(db, rows, { groupCol, groupKey, baseWhere, b
   };
 
   const shown = measure(from, to);
+  const shownCohort = cohort(from, to);
+  const reactions = status.reactions.has_data
+    ? groupReactions(db, groupCol, shownCohort.where, shownCohort.params)
+    : null;
   const ranges = comparisonRanges(from, to, status);
   const current = ranges && measure(ranges.current.from, ranges.current.to);
   const previous = ranges && measure(ranges.previous.from, ranges.previous.to);
@@ -111,7 +146,11 @@ export function attachGroupComments(db, rows, { groupCol, groupKey, baseWhere, b
     status: { ...status, partial_range: partial },
     rows: rows.map(r => {
       const s = shown(r[groupKey]);
-      const out = { ...r, comments: s.comments, commenters: s.commenters, comments_per_article: s.per_article };
+      const votes = reactions ? reactions.get(r[groupKey]) || 0 : null;
+      const out = {
+        ...r, comments: s.comments, commenters: s.commenters, comments_per_article: s.per_article,
+        reactions: votes, reactions_per_article: votes != null && s.articles ? votes / s.articles : null,
+      };
       if (ranges) {
         const c = current(r[groupKey]);
         const p = previous(r[groupKey]);
@@ -203,11 +242,18 @@ function trendSeries(db, filters, grain, status) {
     ${src.sql} GROUP BY bucket
   `).all(...src.params).map(r => [r.bucket, r]));
 
+  const since = status.reactions.tracked_since;
+  const newByBucket = since ? newReactionsBy(db, filters, sqlBucket.replaceAll('d.date', 'x.date'), from, end) : null;
+
   const out = [];
   for (let b = bucketOf(from); b <= end; b = nextBucket(b)) {
     const hit = found.get(b);
+    const tracked = !!since && nextBucket(b) > since;
     out.push({
       period: b,
+      // Null, not zero, for periods before reactions were being read.
+      new_reactions: tracked ? newByBucket.get(b) || 0 : null,
+      reactions_partial: nextBucket(b) > end || b <= (since || ''),
       comments: hit?.comments || 0,
       commenters: hit?.commenters || 0,
       // The bucket still running, or one cut off by where history starts.
@@ -215,6 +261,60 @@ function trendSeries(db, filters, grain, status) {
     });
   }
   return out;
+}
+
+// Net new votes per `groupSql` bucket of disqus_reaction_changes (alias x).
+function newReactionsBy(db, filters, groupSql, from, to) {
+  const f = contentFilter(filters);
+  const params = [...f.params];
+  const where = ['1 = 1', ...f.where].join(' AND ') + dateClause(from, to, params, 'x.date');
+  return new Map(db.prepare(`
+    SELECT ${groupSql} AS bucket, SUM(x.delta) AS n
+    FROM disqus_reaction_changes x
+    JOIN disqus_threads t ON t.thread_id = x.thread_id
+    JOIN content c ON c.wp_id = t.wp_id
+    WHERE ${where} GROUP BY bucket
+  `).all(...params).map(r => [r.bucket, r.n]));
+}
+
+function reactionReport(db, filters, from, to, status) {
+  const since = status.reactions.tracked_since;
+  if (!since) return null;
+  const count = (f, t) => newReactionsBy(db, filters, "'all'", f, t).get('all') || 0;
+  // The first day of tracking is only part of a day, so comparisons start after it.
+  const ranges = comparisonRanges(from, to, { ...status, covered_from: addDays(since, 1) });
+
+  // All-time votes on the articles published in the range.
+  const f = contentFilter(filters);
+  const params = [...f.params];
+  const where = ['1 = 1', ...f.where];
+  if (from) { where.push('c.published_at >= ?'); params.push(from); }
+  if (to) { where.push('c.published_at <= ?'); params.push(to + 'T23:59:59'); }
+  const source = `
+    FROM content c
+    JOIN disqus_threads t ON t.wp_id = c.wp_id
+    JOIN disqus_reactions r ON r.thread_id = t.thread_id
+    WHERE ${where.join(' AND ')}`;
+  const byEmoji = db.prepare(`SELECT r.label, SUM(r.votes) AS votes ${source} GROUP BY r.label ORDER BY MIN(r.position), r.label`).all(...params);
+  const top = db.prepare(`
+    SELECT c.wp_id, c.title, c.url, c.section, c.published_at, SUM(r.votes) AS reactions
+    ${source} GROUP BY c.wp_id HAVING SUM(r.votes) > 0 ORDER BY reactions DESC, c.published_at DESC LIMIT 10
+  `).all(...params);
+  const split = db.prepare(`
+    SELECT r.label, SUM(r.votes) AS votes FROM disqus_threads t JOIN disqus_reactions r ON r.thread_id = t.thread_id
+    WHERE t.wp_id = ? GROUP BY r.label
+  `);
+  const withVotes = db.prepare(`SELECT COUNT(DISTINCT c.wp_id) AS n ${source} AND r.votes > 0`).get(...params).n;
+
+  return {
+    // Null when the whole range is older than tracking.
+    new_reactions: to && to < since ? null : count(from, to),
+    new_change: ranges ? pctChange(count(ranges.current.from, ranges.current.to), count(ranges.previous.from, ranges.previous.to)) : null,
+    total: byEmoji.reduce((sum, e) => sum + e.votes, 0),
+    by_emoji: byEmoji,
+    articles_with_reactions: withVotes,
+    top_articles: top.map(a => ({ ...a, by_emoji: Object.fromEntries(split.all(a.wp_id).map(e => [e.label, e.votes])) })),
+  };
 }
 
 const CHANGE_KEYS = ['comments', 'commenters', 'replies', 'comment_upvotes', 'discussion_rate'];
@@ -254,6 +354,7 @@ export function engagementReport(db, { dateFrom, dateTo, section, type, userNeed
     series: trendSeries(db, filters, grain, status),
     grain,
     top_articles: top,
+    reactions: reactionReport(db, filters, dateFrom, dateTo, status),
     matched_share: matched.total ? matched.matched / matched.total : null,
   };
 }
@@ -279,5 +380,33 @@ export function articleEngagement(db, wpId) {
     FROM disqus_comments d JOIN disqus_threads t ON t.thread_id = d.thread_id
     WHERE t.wp_id = ? GROUP BY d.date ORDER BY d.date
   `).all(wpId);
-  return { ...threads, ...totals, daily, covered_from: status.covered_from, synced_at: status.synced_at };
+  return {
+    ...threads, ...totals, daily, covered_from: status.covered_from, synced_at: status.synced_at,
+    reactions: articleReactions(db, wpId, status.reactions.tracked_since),
+  };
+}
+
+// Null until at least one of the article's threads has had its reactions read.
+function articleReactions(db, wpId, since) {
+  const read = db.prepare(`
+    SELECT MAX(k.checked_at) AS checked_at FROM disqus_reaction_checks k
+    JOIN disqus_threads t ON t.thread_id = k.thread_id WHERE t.wp_id = ?
+  `).get(wpId);
+  if (!read.checked_at) return null;
+  const byEmoji = db.prepare(`
+    SELECT r.label, SUM(r.votes) AS votes FROM disqus_reactions r
+    JOIN disqus_threads t ON t.thread_id = r.thread_id
+    WHERE t.wp_id = ? GROUP BY r.label ORDER BY MIN(r.position), r.label
+  `).all(wpId);
+  const added = db.prepare(`
+    SELECT COALESCE(SUM(x.delta), 0) AS n FROM disqus_reaction_changes x
+    JOIN disqus_threads t ON t.thread_id = x.thread_id WHERE t.wp_id = ?
+  `).get(wpId).n;
+  return {
+    total: byEmoji.reduce((sum, e) => sum + e.votes, 0),
+    by_emoji: byEmoji,
+    new_since_tracking: added,
+    tracked_since: since,
+    checked_at: read.checked_at,
+  };
 }

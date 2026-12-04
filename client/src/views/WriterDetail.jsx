@@ -103,6 +103,12 @@ export default function WriterDetail({ writer, dateFrom, dateTo, onClose }) {
                 <StatRow label="Comments" value={<>{fmt(writer.comments)} <ChangeBadge change={writer.changes?.comments} /></>} />
                 <StatRow label="Comments per Article" value={<>{writer.comments_per_article != null ? writer.comments_per_article.toFixed(2) : '—'} <ChangeBadge change={writer.changes?.comments_per_article} /></>} />
                 <StatRow label="Commenters" value={fmt(writer.commenters)} />
+                {writer.reactions != null && (
+                  <>
+                    <StatRow label="Reactions (all time)" value={fmt(writer.reactions)} />
+                    <StatRow label="Reactions per Article" value={writer.reactions_per_article != null ? writer.reactions_per_article.toFixed(2) : '—'} />
+                  </>
+                )}
               </>
             )}
           </div>
@@ -162,6 +168,11 @@ export default function WriterDetail({ writer, dateFrom, dateTo, onClose }) {
                     {a.comments > 0 && (
                       <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                         {a.comments} comment{a.comments === 1 ? '' : 's'}
+                      </span>
+                    )}
+                    {a.reactions > 0 && (
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                        {a.reactions} reaction{a.reactions === 1 ? '' : 's'}
                       </span>
                     )}
                   </div>

@@ -22,4 +22,7 @@ export const NEWSLETTER_NOTE =
   'Live signups from the last ~30 days, plus saved history back to Jan 1, 2026 (Marfeel report API and export, then each day saved as it completes from Oct 2, 2026).';
 
 export const COMMENTS_NOTE = 'Disqus comments and replies posted in the selected date range (all of them on All time). Counted by the day each was posted.';
+export const REACTIONS_NOTE = 'Votes on the Disqus emoji bar (Upvote, Funny, …) as of the last reading. All-time totals: Disqus doesn’t date reactions, so the date range can’t narrow them. — means not read yet.';
+export const REACTIONS_COHORT_NOTE = 'All-time Disqus emoji votes on the articles published in the selected range. No comparison badge: older articles have had longer to collect them.';
+
 export const COMMENTS_COHORT_NOTE = 'Disqus comments posted in the selected range on the articles published in that range. The badge compares the previous period’s articles over the previous period.';

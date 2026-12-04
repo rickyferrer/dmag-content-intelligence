@@ -6,8 +6,11 @@
 //   - threads/list   one thread per article page: comment count and the
 //                    thread's likes/dislikes. Those two carry no timestamps,
 //                    so their history is only what we snapshot from now on
-// The emoji reaction bar (Upvote, Funny, ...) is NOT in either: thread likes are
-// a different counter. It isn't synced here.
+//   - threadReactions/loadReactions
+//                    the emoji reaction bar (Upvote, Funny, ...), a different
+//                    counter from thread likes: current votes per emoji, one
+//                    thread per request, no vote dates. "New reactions" are
+//                    the increases seen between one reading and the next
 //
 // How a thread maps to an article: the site's embed sets the thread identifier
 // to the page URL without its query string. Older threads (WordPress plugin
@@ -16,6 +19,7 @@
 // Disqus allows a basic API application 1,000 requests an hour. Each run is
 // capped (DISQUS_MAX_REQUESTS), writes every page as it arrives, and saves its
 // place, so a long backfill spreads over several runs and survives a restart.
+// Reactions come last and use whatever the cap has left.
 
 import crypto from 'crypto';
 import { getDb, getSyncState, setSyncState } from '../db.js';
@@ -26,8 +30,12 @@ const IDENT_BATCH = 25;          // article URLs per threads/list call (keeps th
 const RECENT_DAYS = 35;          // re-read this far back each run, for new votes and removed comments
 const FRESH_CONTENT_DAYS = 60;   // thread counts for articles this new are refreshed every run
 const OLDER_BATCHES_PER_RUN = 100;
+const REACTION_FRESH_DAYS = 30;  // reactions on articles this new are read first, daily
+const REACTION_REREAD_HOURS = 20; // so a second run the same day moves on to other threads
+const REACTION_SPARE_REQUESTS = 10; // left unused for retries
 const REQUEST_DELAY_MS = 300;
-const RATE_HEADROOM = 100;       // stop while the hour's quota still has this much left
+const RETRY_DELAYS_MS = [3000, 10000]; // waits before retrying a server error or dropped request
+const RATE_HEADROOM = 100;      // stop while the hour's quota still has this much left
 const DEFAULT_HISTORY_START = '2024-01-01';
 
 export const disqusForum = () => process.env.DISQUS_FORUM || 'dmagonline';
@@ -46,11 +54,11 @@ export const centralDay = (date) => date.toLocaleDateString('en-CA', { timeZone:
 
 class QuotaReached extends Error {}
 
-export function createClient({ maxRequests, fetchImpl = fetch, delayMs = REQUEST_DELAY_MS } = {}) {
+export function createClient({ maxRequests, fetchImpl = fetch, delayMs = REQUEST_DELAY_MS, retryDelays = RETRY_DELAYS_MS } = {}) {
   const client = { requests: 0, maxRequests, remaining: null };
 
-  // params: array of [name, value] pairs, so a name can repeat.
-  client.get = async (endpoint, params) => {
+  // One attempt. Failures worth trying again are marked `transient`.
+  async function attempt(endpoint, params) {
     if (client.requests >= client.maxRequests) throw new QuotaReached('request cap for this run reached');
     if (client.remaining != null && client.remaining <= RATE_HEADROOM) throw new QuotaReached('hourly Disqus quota nearly used up');
     if (client.requests > 0 && delayMs) await sleep(delayMs);
@@ -65,7 +73,7 @@ export function createClient({ maxRequests, fetchImpl = fetch, delayMs = REQUEST
       res = await fetchImpl(`${API_BASE}/${endpoint}.json?${qs}`, { signal: AbortSignal.timeout(30_000) });
     } catch (err) {
       // Never surface the request URL: it carries the key.
-      throw new Error(`Disqus ${endpoint}: request failed (${err.name})`);
+      throw Object.assign(new Error(`Disqus ${endpoint}: request failed (${err.name})`), { transient: true });
     }
     const left = res.headers?.get?.('x-ratelimit-remaining');
     if (left != null) client.remaining = Number(left);
@@ -76,9 +84,24 @@ export function createClient({ maxRequests, fetchImpl = fetch, delayMs = REQUEST
       const detail = typeof body?.response === 'string' ? body.response : `HTTP ${res.status}`;
       const err = new Error(`Disqus ${endpoint}: ${detail}`);
       err.code = body?.code;
+      err.transient = res.status >= 500;
       throw err;
     }
     return body;
+  }
+
+  // params: array of [name, value] pairs, so a name can repeat.
+  // Disqus answers with an occasional 503, so brief outages are waited out
+  // rather than ending the run.
+  client.get = async (endpoint, params) => {
+    for (let tries = 0; ; tries++) {
+      try {
+        return await attempt(endpoint, params);
+      } catch (err) {
+        if (!err.transient || tries >= retryDelays.length) throw err;
+        await sleep(retryDelays[tries]);
+      }
+    }
   };
   return client;
 }
@@ -93,25 +116,43 @@ export function urlKey(raw) {
   } catch { return null; }
 }
 
+// "year/month/slug" of a dated article address. An article moved to another
+// section keeps this part, while its thread keeps the old address. Only
+// dmagazine.com itself, so dev and sponsored copies don't count.
+function datedSlug(raw) {
+  const m = urlKey(raw)?.match(/^dmagazine\.com\/.+\/((?:19|20)\d\d\/\d\d\/[^/]+)$/);
+  return m ? m[1] : null;
+}
+
 export function buildMatcher(db) {
   const byUrl = new Map();
+  const bySlug = new Map(); // null where two articles share a dated slug
   const ids = new Set();
   for (const row of db.prepare('SELECT wp_id, url FROM content').iterate()) {
     ids.add(row.wp_id);
     const key = row.url && urlKey(row.url);
     if (key) byUrl.set(key, row.wp_id);
+    const slug = row.url && datedSlug(row.url);
+    if (slug) bySlug.set(slug, bySlug.has(slug) && bySlug.get(slug) !== row.wp_id ? null : row.wp_id);
   }
   return (thread) => {
     const identifiers = thread.identifiers || [];
-    for (const raw of [...identifiers, thread.link].filter(Boolean)) {
-      const url = raw.match(/https?:\/\/\S+$/)?.[0];
-      const hit = url && byUrl.get(urlKey(url));
+    const urls = [...identifiers, thread.link]
+      .map(raw => raw?.match(/https?:\/\/\S+$/)?.[0])
+      .filter(Boolean);
+    for (const url of urls) {
+      const hit = byUrl.get(urlKey(url));
       if (hit) return hit;
     }
     // Legacy "<wp_id> https://www.dmagazine.com/?p=<n>" identifiers.
     for (const raw of identifiers) {
       const m = raw.match(/^(\d+) https?:\/\/([^/]+\.)?dmagazine\.com\//);
       if (m && ids.has(Number(m[1]))) return Number(m[1]);
+    }
+    // Last resort: the same dated slug under a different section.
+    for (const url of urls) {
+      const hit = bySlug.get(datedSlug(url));
+      if (hit) return hit;
     }
     return null;
   };
@@ -202,6 +243,47 @@ export function createStore(db) {
     return saved;
   }
 
+  const readBefore = db.prepare('SELECT 1 FROM disqus_reaction_checks WHERE thread_id = ?');
+  const votesNow = db.prepare('SELECT reaction_id, votes FROM disqus_reactions WHERE thread_id = ?');
+  const upsertReaction = db.prepare(`
+    INSERT INTO disqus_reactions (thread_id, reaction_id, label, position, votes) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(thread_id, reaction_id) DO UPDATE SET label = excluded.label, position = excluded.position, votes = excluded.votes
+  `);
+  const dropReaction = db.prepare('DELETE FROM disqus_reactions WHERE thread_id = ? AND reaction_id = ?');
+  const addChange = db.prepare(`
+    INSERT INTO disqus_reaction_changes (thread_id, date, reaction_id, label, delta) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(thread_id, date, reaction_id) DO UPDATE SET label = excluded.label, delta = delta + excluded.delta
+  `);
+  const markRead = db.prepare(`
+    INSERT INTO disqus_reaction_checks (thread_id, first_checked_at, checked_at) VALUES (?, ?, ?)
+    ON CONFLICT(thread_id) DO UPDATE SET checked_at = excluded.checked_at
+  `);
+
+  // Stores a thread's current votes and returns how many are new. The first
+  // reading of a thread is only a baseline (its votes could date from any time)
+  // unless `allNew`: the article came out after reaction tracking began.
+  function saveReactions(threadId, reactions, now, allNew = false) {
+    return db.transaction(() => {
+      const baseline = !allNew && !readBefore.get(threadId);
+      const before = new Map(votesNow.all(threadId).map(r => [r.reaction_id, r.votes]));
+      let added = 0;
+      for (const r of reactions) {
+        const id = String(r.id);
+        const label = r.text || 'Reaction';
+        const votes = r.votes || 0;
+        const delta = baseline ? 0 : votes - (before.get(id) || 0);
+        upsertReaction.run(threadId, id, label, r.order || 0, votes);
+        if (delta) addChange.run(threadId, centralDay(now), id, label, delta);
+        added += delta;
+        before.delete(id);
+      }
+      // An emoji the forum has since replaced. An empty answer changes nothing.
+      if (reactions.length) for (const id of before.keys()) dropReaction.run(threadId, id);
+      markRead.run(threadId, now.toISOString(), now.toISOString());
+      return added;
+    })();
+  }
+
   // Threads for pages that weren't in the content table when first seen.
   function rematch() {
     const rows = db.prepare('SELECT thread_id, link, identifiers FROM disqus_threads WHERE wp_id IS NULL').all();
@@ -218,7 +300,7 @@ export function createStore(db) {
     return n;
   }
 
-  return { saveThread, savePostPage, rematch };
+  return { saveThread, savePostPage, saveReactions, rematch };
 }
 
 const postParams = (cursor) => [
@@ -310,11 +392,55 @@ async function syncThreadCounts(db, client, store, now, result) {
   }
 }
 
+// Emoji reactions cost a request per thread, so only threads matched to an
+// article are read: new articles first, then never-read threads, then whichever
+// was read longest ago.
+async function syncReactions(db, client, store, now, result) {
+  const budget = client.maxRequests - client.requests - REACTION_SPARE_REQUESTS;
+  if (budget <= 0) return;
+  const today = centralDay(now);
+  const since = getSyncState('disqus_reactions_since') || today;
+  const freshSince = new Date(now.getTime() - REACTION_FRESH_DAYS * dayMs).toISOString().slice(0, 10);
+  const staleBefore = new Date(now.getTime() - REACTION_REREAD_HOURS * 60 * 60 * 1000).toISOString();
+  const threads = db.prepare(`
+    SELECT t.thread_id, c.published_at
+    FROM disqus_threads t
+    JOIN content c ON c.wp_id = t.wp_id
+    LEFT JOIN disqus_reaction_checks k ON k.thread_id = t.thread_id
+    WHERE k.checked_at IS NULL OR k.checked_at < ?
+    ORDER BY c.published_at >= ? DESC, k.checked_at IS NOT NULL, k.checked_at, c.published_at DESC
+    LIMIT ?
+  `).all(staleBefore, freshSince, budget);
+
+  for (const t of threads) {
+    if (client.requests >= client.maxRequests - REACTION_SPARE_REQUESTS) break;
+    let reactions = [];
+    try {
+      const body = await client.get('threadReactions/loadReactions', [['thread', t.thread_id]]);
+      reactions = body.response?.reactions || [];
+    } catch (err) {
+      // "Invalid argument": a thread Disqus no longer has. Mark it read and move on.
+      if (err.code !== 2) throw err;
+    }
+    if (!getSyncState('disqus_reactions_since')) setSyncState('disqus_reactions_since', since);
+    result.new_reactions += store.saveReactions(t.thread_id, reactions, now, (t.published_at || '').slice(0, 10) >= since);
+    result.reaction_threads++;
+  }
+}
+
+// Article threads whose reactions have never been read.
+const unreadReactionThreads = (db) => db.prepare(`
+  SELECT COUNT(*) AS n FROM disqus_threads t
+  JOIN content c ON c.wp_id = t.wp_id
+  LEFT JOIN disqus_reaction_checks k ON k.thread_id = t.thread_id
+  WHERE k.thread_id IS NULL
+`).get().n;
+
 export async function syncDisqus({ db = getDb(), client, now = new Date() } = {}) {
   client = client || createClient({ maxRequests: Number(process.env.DISQUS_MAX_REQUESTS) || 600 });
   const store = createStore(db);
   const state = readJson('disqus_backfill') || {};
-  const result = { new_or_updated: 0, removed: 0, backfilled: 0, articles_checked: 0, requests: 0 };
+  const result = { new_or_updated: 0, removed: 0, backfilled: 0, articles_checked: 0, reaction_threads: 0, new_reactions: 0, requests: 0 };
   let stopped = null;
 
   try {
@@ -338,6 +464,10 @@ export async function syncDisqus({ db = getDb(), client, now = new Date() } = {}
 
     // 3. Per-article thread counts.
     await syncThreadCounts(db, client, store, now, result);
+
+    // 4. Emoji reactions, with what's left of this run's requests.
+    store.rematch();
+    await syncReactions(db, client, store, now, result);
   } catch (err) {
     if (!(err instanceof QuotaReached)) throw err;
     stopped = err.message;
@@ -347,6 +477,7 @@ export async function syncDisqus({ db = getDb(), client, now = new Date() } = {}
   }
 
   store.rematch();
+  result.reaction_threads_unread = unreadReactionThreads(db);
   result.requests = client.requests;
   result.history = state.from
     ? `complete from ${state.from}`

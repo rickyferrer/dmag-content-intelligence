@@ -484,6 +484,31 @@ function initSchema() {
       PRIMARY KEY (thread_id, date)
     );
 
+    -- Emoji reactions: each thread's current votes per emoji, and the changes
+    -- seen between readings (Disqus gives no vote dates).
+    CREATE TABLE IF NOT EXISTS disqus_reactions (
+      thread_id   TEXT NOT NULL,
+      reaction_id TEXT NOT NULL,
+      label       TEXT,
+      position    INTEGER DEFAULT 0,
+      votes       INTEGER DEFAULT 0,
+      PRIMARY KEY (thread_id, reaction_id)
+    );
+    CREATE TABLE IF NOT EXISTS disqus_reaction_changes (
+      thread_id   TEXT NOT NULL,
+      date        TEXT NOT NULL,
+      reaction_id TEXT NOT NULL,
+      label       TEXT,
+      delta       INTEGER DEFAULT 0,
+      PRIMARY KEY (thread_id, date, reaction_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_disqus_reaction_changes_date ON disqus_reaction_changes(date);
+    CREATE TABLE IF NOT EXISTS disqus_reaction_checks (
+      thread_id        TEXT PRIMARY KEY,
+      first_checked_at TEXT,
+      checked_at       TEXT
+    );
+
     -- When each article's thread was last looked up, to rotate through older ones.
     CREATE TABLE IF NOT EXISTS disqus_content_checks (
       wp_id      INTEGER PRIMARY KEY,

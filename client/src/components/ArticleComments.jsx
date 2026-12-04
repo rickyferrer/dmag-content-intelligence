@@ -2,7 +2,7 @@ import React from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 // The article panel's Disqus block: lifetime totals for this article's comment
-// thread(s) and when the comments arrived.
+// thread(s), when the comments arrived, and its emoji reactions.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const addDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * DAY_MS).toISOString().slice(0, 10);
@@ -40,7 +40,7 @@ export default function ArticleComments({ data, publishedAt }) {
 
   return (
     <div>
-      <h3 style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 10 }}>Reader Comments (Disqus)</h3>
+      <h3 style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 10 }}>Reader Comments &amp; Reactions (Disqus)</h3>
       {!data.threads && !data.comments ? (
         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>No comment thread has been matched to this article.</div>
       ) : (
@@ -51,8 +51,22 @@ export default function ArticleComments({ data, publishedAt }) {
             <Row label="Replies" value={data.replies.toLocaleString()} />
             <Row label="Comment Votes" value={`${data.comment_upvotes} up · ${data.comment_downvotes} down`} title="Votes readers cast on the individual comments" />
             <Row label="Thread Likes" value={data.thread_likes.toLocaleString()}
-              title="Disqus's like count for the whole thread. It is not the emoji reaction bar (Upvote, Funny, …), which isn't synced. On microposts the site's Like button votes from a single account, so it mostly reads 0 or 1." />
+              title="Disqus's like count for the whole thread, separate from the emoji reactions. On microposts the site's Like button votes from a single account, so it mostly reads 0 or 1." />
           </div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', margin: '12px 0 4px' }}>Emoji reactions, all time</div>
+          {data.reactions ? (
+            <>
+              <div style={{ background: 'var(--bg-elevated)', borderRadius: 6, padding: '4px 0' }}>
+                {data.reactions.by_emoji.map(e => <Row key={e.label} label={e.label} value={e.votes.toLocaleString()} />)}
+                <Row label="Total" value={data.reactions.total.toLocaleString()} />
+                <Row label={`New since ${data.reactions.tracked_since}`} value={data.reactions.new_since_tracking.toLocaleString()}
+                  title="Disqus doesn't date reactions, so this is the increase seen between readings since tracking began." />
+              </div>
+              <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>Read {new Date(data.reactions.checked_at).toLocaleString()}</div>
+            </>
+          ) : (
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Not read yet.</div>
+          )}
           {points.length > 0 && (
             <div style={{ marginTop: 12 }}>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>

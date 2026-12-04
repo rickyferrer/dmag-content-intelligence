@@ -7,7 +7,7 @@ import { getClarityForArticle } from '../sync/clarity.js';
 import { getValueBreakdown, shapeForLifetime } from '../utils/trueValue.js';
 import { pctChange, previousPeriodRange } from '../utils/period.js';
 import { resolveWindow, getWindowMetrics, applyWindow, dbWindowMetrics, applyDbWindow } from '../utils/rangeMetrics.js';
-import { engagementStatus, comparisonRanges, groupComments, articleEngagement } from '../utils/engagement.js';
+import { engagementStatus, comparisonRanges, groupComments, groupReactions, articleEngagement } from '../utils/engagement.js';
 
 // The four real publications (see PUB_DISPLAY/PUB_LABELS duplicated the same
 // way across client/src/views/{ContentTable,Publications,PublicationDetail}.jsx)
@@ -142,6 +142,7 @@ router.get('/', async (req, res) => {
     video_minutes: 'vm.minutes_total',
     video_min_per_pv: VIDEO_MIN_PER_PV_EXPR,
     comments: 'dq.comments',
+    reactions: 'rq.reactions',
   };
   const sortCol = validSorts[sortBy] || 'c.published_at';
   const sortDir = order === 'asc' ? 'ASC' : 'DESC';
@@ -180,6 +181,7 @@ router.get('/', async (req, res) => {
   let rows = db.prepare(`
     SELECT
       ${engagement.has_data ? 'COALESCE(dq.comments, 0)' : 'NULL'} AS comments,
+      rq.reactions AS reactions,
       c.wp_id, c.slug, c.url, c.title, c.content_type, c.author, c.writer,
       c.published_at, c.section, c.user_need, c.user_need_secondary,
       c.user_need_confidence, c.user_need_rationale, c.subscription_required,
@@ -236,9 +238,17 @@ router.get('/', async (req, res) => {
       ${commentWhere.length ? 'WHERE ' + commentWhere.join(' AND ') : ''}
       GROUP BY t.wp_id
     ) dq ON dq.wp_id = c.wp_id
+    LEFT JOIN (
+      -- All-time emoji votes; NULL for articles whose thread hasn't been read.
+      SELECT t.wp_id, COALESCE(SUM(r.votes), 0) AS reactions
+      FROM disqus_reaction_checks k
+      JOIN disqus_threads t ON t.thread_id = k.thread_id
+      LEFT JOIN disqus_reactions r ON r.thread_id = k.thread_id
+      GROUP BY t.wp_id
+    ) rq ON rq.wp_id = c.wp_id
     ${device ? `LEFT JOIN content_device_metrics d ON d.wp_id = c.wp_id AND d.device = '${device}'` : ''}
     ${whereClause}
-    ORDER BY ${sortCol === 'dq.comments' ? 'COALESCE(dq.comments, 0)' : sortCol} ${sortDir}
+    ORDER BY ${sortCol === 'dq.comments' ? 'COALESCE(dq.comments, 0)' : sortCol === 'rq.reactions' ? 'rq.reactions IS NULL, rq.reactions' : sortCol} ${sortDir}
     ${sortInJs ? '' : 'LIMIT ? OFFSET ?'}
   `).all(...commentParams, ...params, ...(sortInJs ? [] : [limitNum, offset]));
 
@@ -365,7 +375,12 @@ router.get('/summary', (req, res) => {
     if (ranges) comments_change = pctChange(count(ranges.current), count(ranges.previous));
   }
 
-  res.json({ ...current, changes, previous, previous_period, comments, comments_change });
+  // All-time emoji votes on the same articles.
+  const reactions = engagement.reactions.has_data
+    ? groupReactions(db, "'all'", where.length ? where.join(' AND ') : '1 = 1', params).get('all') || 0
+    : null;
+
+  res.json({ ...current, changes, previous, previous_period, comments, comments_change, reactions });
 });
 
 // GET /api/content/types

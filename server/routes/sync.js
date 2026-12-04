@@ -33,9 +33,6 @@ router.post('/trigger', requireAdmin, async (req, res) => {
     if (type === 'shopify' || type === 'all') {
       await runShopifySync().catch(err => console.error('[Sync API] Shopify sync error:', err.message));
     }
-    if (type === 'disqus' || type === 'all') {
-      await runDisqusSync().catch(err => console.error('[Sync API] Disqus sync error:', err.message));
-    }
     // 'clarity' forces a run (bypasses the 6h guard); 'all' respects it, so a
     // manual "sync everything" doesn't spend one of Clarity's ~10 daily calls.
     if (type === 'clarity' || type === 'all') {
@@ -52,6 +49,9 @@ router.post('/trigger', requireAdmin, async (req, res) => {
       await runClassification().catch(err => console.error('[Sync API] Classification error:', err.message));
       await runCategoryClassification().catch(err => console.error('[Sync API] Category classification error:', err.message));
       await runVoiceClassification().catch(err => console.error('[Sync API] Voice classification error:', err.message));
+    }
+    if (type === 'disqus' || type === 'all') {
+      await runDisqusSync().catch(err => console.error('[Sync API] Disqus sync error:', err.message));
     }
   };
   runAll();

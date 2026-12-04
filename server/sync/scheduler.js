@@ -140,8 +140,8 @@ export async function runStreamSync() {
   }
 }
 
-// Disqus comments and thread counts. Runs after the content sync so new
-// articles are there to match. Skipped quietly without a Disqus key.
+// Disqus comments, thread counts and emoji reactions. Runs after the content
+// sync so new articles are there to match. Skipped quietly without a Disqus key.
 let disqusRunning = false;
 export async function runDisqusSync() {
   if (!disqusConfigured()) {
@@ -156,7 +156,7 @@ export async function runDisqusSync() {
   try {
     const result = await syncDisqus();
     setSyncState('last_disqus_sync_status', JSON.stringify({ ...result, at: new Date().toISOString() }));
-    console.log(`[Scheduler] Disqus: ${result.new_or_updated + result.backfilled} comments read, ${result.requests} requests, history ${result.history}`);
+    console.log(`[Scheduler] Disqus: ${result.new_or_updated + result.backfilled} comments read, reactions on ${result.reaction_threads} threads, ${result.requests} requests, history ${result.history}`);
   } catch (err) {
     console.error('[Scheduler] Disqus sync error:', err.message);
     setSyncState('last_disqus_sync_status', JSON.stringify({ error: err.message, at: new Date().toISOString() }));
@@ -837,13 +837,14 @@ export function initScheduler() {
     console.log('[Scheduler] Triggering daily full sync (content → analytics → classification)');
     await runContentSync();
     await runStreamSync();
-    await runDisqusSync();
     await runAnalyticsSync();
     await runClaritySync();
     await runShopifySync();
     await runClassification();
     await runCategoryClassification();
     await runVoiceClassification();
+    // Last: it paces itself against Disqus's hourly limit and runs for minutes.
+    await runDisqusSync();
     try {
       runBenchmarkCheckIfDue();
     } catch (err) {

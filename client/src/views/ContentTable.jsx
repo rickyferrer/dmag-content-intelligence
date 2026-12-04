@@ -6,7 +6,7 @@ import DatePresets, { resolveDates, DEFAULT_PRESET } from '../components/DatePre
 import SearchableSelect from '../components/SearchableSelect.jsx';
 import { ChangeBadge } from '../components/KPICard.jsx';
 import { useComparisons } from '../context/ComparisonContext.jsx';
-import { SUBSCRIBE_CLICKS_NOTE, NEWSLETTER_NOTE, COMMENTS_NOTE } from '../constants/dataReliability.js';
+import { SUBSCRIBE_CLICKS_NOTE, NEWSLETTER_NOTE, COMMENTS_NOTE, REACTIONS_NOTE } from '../constants/dataReliability.js';
 import Spinner from '../components/Spinner.jsx';
 import { formatDuration } from '../utils/formatDuration.js';
 
@@ -27,6 +27,7 @@ const COLUMNS = [
   { label: 'Newsletter',    key: 'newsletter', info: NEWSLETTER_NOTE },
   { label: 'Eng. Time',     key: 'engagement' },
   { label: 'Comments',      key: 'comments', info: COMMENTS_NOTE },
+  { label: 'Reactions',     key: 'reactions', info: REACTIONS_NOTE },
 ];
 
 // Only meaningful for video posts (Cloudflare Stream), so it's added to the
@@ -380,6 +381,13 @@ export default function ContentTable({ onSelect }) {
               <ChangeBadge change={summary.comments_change} />
             </div>
           )}
+          {summary.reactions != null && (
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}
+              title="All-time Disqus emoji votes on the articles published in the selected range, as of the last reading.">
+              <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Reactions</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 14, color: 'var(--text-primary)' }}>{summary.reactions.toLocaleString()}</span>
+            </div>
+          )}
           {showComparisons && summary.previous_period && (
             <div style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-muted)' }}>
               vs. previous period: <strong style={{ color: 'var(--text-secondary)' }}>{summary.previous_period.from}</strong> to{' '}
@@ -398,6 +406,12 @@ export default function ContentTable({ onSelect }) {
       {engagement?.has_data && engagement.partial_range && engagement.covered_from && (
         <div style={{ marginBottom: 12, fontSize: 12, color: 'var(--text-muted)' }}>
           Comments are synced from {engagement.covered_from}; earlier ones aren't counted.
+        </div>
+      )}
+
+      {engagement?.reactions?.has_data && engagement.reactions.threads_read < engagement.reactions.threads && (
+        <div style={{ marginBottom: 12, fontSize: 12, color: 'var(--text-muted)' }}>
+          Reactions have been read for {engagement.reactions.threads_read.toLocaleString()} of {engagement.reactions.threads.toLocaleString()} article threads so far, newest first. — means not read yet.
         </div>
       )}
 
@@ -489,6 +503,9 @@ export default function ContentTable({ onSelect }) {
                 </td>
                 <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
                   {fmt(row.comments)}
+                </td>
+                <td style={{ padding: '9px 12px', fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                  {fmt(row.reactions)}
                 </td>
                 {showVideoColumn && (
                   <>
