@@ -1,10 +1,15 @@
 import { getDb, getSyncState, setSyncState } from '../db.js';
 import { stripHtml } from '../utils/stripHtml.js';
+import { DATA_START } from '../utils/dataStart.js';
 
 const WP_BASE = process.env.WP_API_BASE || 'https://www.dmagazine.com/wp-json/wp/v2';
 const USER_AGENT = process.env.WP_USER_AGENT || 'SEO DMAG Crawl';
 
-const CONTENT_TYPES = ['posts', 'pages', 'micropost', 'tribe_events', 'video'];
+const CONTENT_TYPES = ['posts', 'pages', 'micropost', 'tribe_events', 'video', 'recipes'];
+// Types added after sites had already done their first sync. Each is pulled over
+// the full lookback window once, since the incremental sync would skip its past.
+const ADDED_TYPES = ['recipes'];
+const typeBackfillKey = (type) => `wp_type_backfill_${type}`;
 
 // Limit initial (full) sync to content published within this window.
 // Prevents pulling decades of historical archives on first run.
@@ -21,8 +26,18 @@ const META_FIELDS = 'id,slug,link,title,date,modified,author,categories,tags,sec
 // Pass 2: fetch full content in small ID batches to avoid large responses
 const CONTENT_BATCH_SIZE = 10;
 const CONTENT_FIELDS = 'id,content';
+// Recipes leave `content` empty and keep their text in ACF.
+const RECIPE_CONTENT_FIELDS = `${CONTENT_FIELDS},acf.ingredient_groups,acf.instruction_groups`;
 
 const PAGE_DELAY_MS = 300; // be polite between requests
+const CONTENT_ATTEMPTS = 3;
+const CONTENT_RETRY_MS = 3000;
+
+// How far before the last sync to re-check publish dates (see syncWordPress).
+const PUBLISH_OVERLAP_DAYS = 3;
+// sync_state key recording that publish dates have been re-checked back to
+// DATA_START once, which recovers the scheduled posts missed before this check.
+const PUBLISH_BACKFILL_KEY = 'wp_publish_backfill';
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -216,17 +231,47 @@ function parseSubscriptionRequired(post) {
   return (val === true || val === 'true' || val === 1 || val === '1') ? 1 : 0;
 }
 
-// Pass 2: fetch content for a batch of known IDs on a given type endpoint
-async function fetchContentBatch(type, ids) {
-  const url = `${WP_BASE}/${type}?include=${ids.join(',')}&per_page=${ids.length}&_fields=${CONTENT_FIELDS}`;
+// Ingredient and instruction lines from a recipe's ACF groups. ACF sends false
+// or "" for an empty group, hence the array checks.
+function recipeText(acf) {
+  const lines = (groups, listKey, lineKey) => (Array.isArray(groups) ? groups : []).flatMap(g => [
+    g.heading,
+    ...(Array.isArray(g[listKey]) ? g[listKey] : []).map(item => item[lineKey]),
+  ]);
+  return [
+    ...lines(acf?.ingredient_groups, 'ingredients', 'ingredient'),
+    ...lines(acf?.instruction_groups, 'instructions', 'instruction'),
+  ].map(line => stripHtml(line || '')).filter(Boolean).join('\n');
+}
+
+// Pass 2: fetch content for a batch of known IDs on a given type endpoint.
+// WordPress returns an occasional 503 under load, so those are retried. A 500 is
+// usually one item that fails to render and takes its whole batch down, so the
+// batch is split to still get the others.
+async function fetchContentBatch(type, ids, attempt = 1) {
+  const fields = type === 'recipes' ? RECIPE_CONTENT_FIELDS : CONTENT_FIELDS;
+  const url = `${WP_BASE}/${type}?include=${ids.join(',')}&per_page=${ids.length}&_fields=${fields}`;
   try {
     const { data } = await wpFetch(url);
     const map = new Map();
     for (const post of data) {
-      map.set(post.id, stripHtml(post.content?.rendered || ''));
+      const body = stripHtml(post.content?.rendered || '');
+      map.set(post.id, type === 'recipes' ? [body, recipeText(post.acf)].filter(Boolean).join('\n') : body);
     }
     return map;
   } catch (err) {
+    if (err.status === 500 && ids.length > 1) {
+      const map = new Map();
+      for (const id of ids) {
+        await sleep(PAGE_DELAY_MS);
+        for (const [wpId, text] of await fetchContentBatch(type, [id])) map.set(wpId, text);
+      }
+      return map;
+    }
+    if (err.status !== 500 && attempt < CONTENT_ATTEMPTS) {
+      await sleep(attempt * CONTENT_RETRY_MS);
+      return fetchContentBatch(type, ids, attempt + 1);
+    }
     console.error(`[WP] Content batch error for ${type} [${ids.join(',')}]:`, err.message);
     return new Map();
   }
@@ -241,7 +286,10 @@ export async function syncWordPress({ types = CONTENT_TYPES, full = false } = {}
   const lastSync = full ? null : getSyncState('last_wp_sync');
   const now = new Date().toISOString();
 
-  // Incremental: use modified_after so we only fetch changed/new posts since last sync.
+  // Incremental: fetch what changed (modified_after) AND what went live (after)
+  //   since the last sync. Both are needed: WordPress doesn't touch a scheduled
+  //   post's modified date when it publishes, so a post last edited before one
+  //   sync and published after it never matches modified_after.
   // First run: no lastSync — use a published-date `after` cutoff to avoid pulling decades
   //   of archives (dmagazine.com has 100K+ historical posts going back years).
   const modifiedAfter = lastSync || null;
@@ -251,8 +299,21 @@ export async function syncWordPress({ types = CONTENT_TYPES, full = false } = {}
     return d.toISOString(); // ISO 8601, WP `after` param accepts this format
   })();
 
+  const backfillPending = !!modifiedAfter && getSyncState(PUBLISH_BACKFILL_KEY) !== DATA_START;
+  const publishedAfter = !modifiedAfter ? null
+    : backfillPending ? `${DATA_START}T00:00:00`
+    : new Date(Date.parse(modifiedAfter) - PUBLISH_OVERLAP_DAYS * 86400000).toISOString();
+
+  // The modified query goes first so an item matching both is treated as modified.
+  const dateFilters = modifiedAfter
+    ? [
+        { modified: true, query: `&modified_after=${encodeURIComponent(modifiedAfter)}&before=${encodeURIComponent(now)}` },
+        { modified: false, query: `&after=${encodeURIComponent(publishedAfter)}` },
+      ]
+    : [{ modified: true, query: `&after=${encodeURIComponent(fullSyncAfter)}` }];
+
   console.log(modifiedAfter
-    ? `[WP] Incremental sync — modified after ${modifiedAfter}`
+    ? `[WP] Incremental sync — modified after ${modifiedAfter}, published after ${publishedAfter}${backfillPending ? ' (one-time backfill)' : ''}`
     : `[WP] Full sync — fetching content published after ${fullSyncAfter.slice(0, 10)} (last ${FULL_SYNC_LOOKBACK_YEARS} years)`);
 
   const { catCache, tagCache, userCache, sectionCache } = await fetchTaxonomyCache();
@@ -286,7 +347,9 @@ export async function syncWordPress({ types = CONTENT_TYPES, full = false } = {}
       updated_at      = datetime('now')
   `);
 
-  // Track which IDs came in from this sync run, keyed by type (needed for pass 2)
+  const storedRow = db.prepare('SELECT modified_at, length(content_text) AS length FROM content WHERE wp_id = ?');
+
+  // IDs whose body pass 2 needs to fetch, keyed by type
   const typeToIds = new Map(); // type → [wp_id, ...]
   // Track writer-id references per post for the writer-resolution pass
   const writerIdsByPost = new Map(); // wp_id → [writer_id, ...]
@@ -295,6 +358,7 @@ export async function syncWordPress({ types = CONTENT_TYPES, full = false } = {}
 
   let totalMeta = 0;
   const errors = [];
+  const fetchedTypes = []; // types the REST API offered (a failed probe skips one)
 
   for (const type of types) {
     const exists = await probeType(type);
@@ -304,62 +368,76 @@ export async function syncWordPress({ types = CONTENT_TYPES, full = false } = {}
     }
 
     const ids = [];
-    let page = 1;
-    let totalPages = 1;
+    const seen = new Set();
 
-    while (page <= totalPages) {
-      // No _embed at all — author resolved from userCache, categories/tags from taxonomy caches
-      // This keeps each response under ~15KB even for 50 posts
-      const dateFilter = modifiedAfter
-        ? `&modified_after=${encodeURIComponent(modifiedAfter)}&before=${encodeURIComponent(now)}`
-        : `&after=${encodeURIComponent(fullSyncAfter)}`;
-      const url = `${WP_BASE}/${type}?per_page=${META_PER_PAGE}&status=publish` +
-        `&_fields=${META_FIELDS}${dateFilter}&page=${page}`;
+    const firstPull = !!modifiedAfter && ADDED_TYPES.includes(type) && !getSyncState(typeBackfillKey(type));
+    const typeFilters = firstPull
+      ? [{ modified: true, query: `&after=${encodeURIComponent(fullSyncAfter)}` }]
+      : dateFilters;
 
-      try {
-        const { data: posts, totalPages: tp } = await wpFetch(url);
-        totalPages = tp;
+    for (const { modified, query } of typeFilters) {
+      let page = 1;
+      let totalPages = 1;
 
-        db.transaction(() => {
-          for (const post of posts) {
-            const contentType = type === 'posts' ? 'post' : type.replace('tribe_', '');
-            // Microposts don't carry their own Section taxonomy in WordPress —
-            // they all belong to FrontBurner editorially.
-            const section = contentType === 'micropost' ? 'FrontBurner' : parseSection(post, sectionCache);
-            upsertMeta.run({
-              wp_id: post.id,
-              slug: post.slug || '',
-              url: post.link || '',
-              title: stripHtml(post.title?.rendered || ''),
-              content_type: contentType,
-              author: parseAuthor(post, userCache),
-              published_at: post.date || '',
-              modified_at: post.modified || '',
-              section,
-              categories: parseCategories(post, catCache),
-              tags: parseTags(post, tagCache),
-              subscription_required: parseSubscriptionRequired(post),
-              stream_video_id: parseStreamVideoId(post),
-            });
-            ids.push(post.id);
-            const wIds = parseWriterIds(post);
-            if (wIds.length > 0) writerIdsByPost.set(post.id, wIds);
-            const mediaId = parseFeaturedMediaId(post);
-            if (mediaId) featuredMediaByPost.set(post.id, mediaId);
-          }
-        })();
+      while (page <= totalPages) {
+        // No _embed at all — author resolved from userCache, categories/tags from taxonomy caches
+        // This keeps each response under ~15KB even for 50 posts
+        const url = `${WP_BASE}/${type}?per_page=${META_PER_PAGE}&status=publish` +
+          `&_fields=${META_FIELDS}${query}&page=${page}`;
 
-        totalMeta += posts.length;
-        console.log(`[WP] ${type} metadata page ${page}/${totalPages}: ${posts.length} items`);
-        page++;
-        if (page <= totalPages) await sleep(PAGE_DELAY_MS);
-      } catch (err) {
-        console.error(`[WP] Error fetching ${type} metadata page ${page}:`, err.message);
-        errors.push({ type, page, error: err.message });
-        break;
+        try {
+          const { data: posts, totalPages: tp } = await wpFetch(url);
+          totalPages = tp;
+
+          db.transaction(() => {
+            for (const post of posts) {
+              if (seen.has(post.id)) continue;
+              seen.add(post.id);
+              // Read before the upsert overwrites modified_at. A post that only
+              // matched by publish date keeps its stored body if it's unchanged.
+              const stored = modified ? null : storedRow.get(post.id);
+              const needsBody = modified || !stored?.length || stored.modified_at !== post.modified;
+
+              const contentType = { posts: 'post', recipes: 'recipe' }[type] || type.replace('tribe_', '');
+              // Microposts don't carry their own Section taxonomy in WordPress —
+              // they all belong to FrontBurner editorially.
+              const section = contentType === 'micropost' ? 'FrontBurner' : parseSection(post, sectionCache);
+              upsertMeta.run({
+                wp_id: post.id,
+                slug: post.slug || '',
+                url: post.link || '',
+                title: stripHtml(post.title?.rendered || ''),
+                content_type: contentType,
+                author: parseAuthor(post, userCache),
+                published_at: post.date || '',
+                modified_at: post.modified || '',
+                section,
+                categories: parseCategories(post, catCache),
+                tags: parseTags(post, tagCache),
+                subscription_required: parseSubscriptionRequired(post),
+                stream_video_id: parseStreamVideoId(post),
+              });
+              if (needsBody) ids.push(post.id);
+              const wIds = parseWriterIds(post);
+              if (wIds.length > 0) writerIdsByPost.set(post.id, wIds);
+              const mediaId = parseFeaturedMediaId(post);
+              if (mediaId) featuredMediaByPost.set(post.id, mediaId);
+            }
+          })();
+
+          console.log(`[WP] ${type} metadata page ${page}/${totalPages}: ${posts.length} items`);
+          page++;
+          if (page <= totalPages) await sleep(PAGE_DELAY_MS);
+        } catch (err) {
+          console.error(`[WP] Error fetching ${type} metadata page ${page}:`, err.message);
+          errors.push({ type, page, error: err.message });
+          break;
+        }
       }
     }
 
+    totalMeta += seen.size;
+    fetchedTypes.push(type);
     if (ids.length > 0) typeToIds.set(type, ids);
   }
 
@@ -435,6 +513,9 @@ export async function syncWordPress({ types = CONTENT_TYPES, full = false } = {}
     console.log('[WP] Full/typed backfill — leaving last_wp_sync unchanged.');
   } else if (errors.length === 0) {
     setSyncState('last_wp_sync', now);
+    // A first-ever sync already covers everything since DATA_START.
+    if (types === CONTENT_TYPES) setSyncState(PUBLISH_BACKFILL_KEY, DATA_START);
+    for (const type of fetchedTypes.filter(t => ADDED_TYPES.includes(t))) setSyncState(typeBackfillKey(type), now);
   } else {
     console.warn(`[WP] ${errors.length} error(s) during sync — leaving last_wp_sync at ${lastSync || '(none)'} so the next run retries this window.`);
   }
